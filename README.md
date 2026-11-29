@@ -1,43 +1,48 @@
-# herdr
-
+# herdr-hc
 
 <p align="center">
-  <img src="assets/logo.png" alt="herdr" width="100" />
+  <img src="assets/logo.png" alt="herdr-hc" width="100" />
 </p>
 
 <p align="center">
-  <a href="https://herdr.dev">herdr.dev</a> · <a href="#install">install</a> · <a href="https://herdr.dev/docs/quick-start/">quick start</a> · <a href="https://herdr.dev/docs/">docs</a>
+  <strong>herdr-native: one terminal UI for coding agents running on several machines.</strong>
 </p>
 
 <p align="center">
-  English · <a href="README.zh-CN.md">简体中文</a>
+  <a href="https://github.com/king0980692/herdr-hc/releases">releases</a> · <a href="#install">install</a> · <a href="#herdr-hc-how-this-fork-fits-together">how it fits together</a> · <a href="https://github.com/herdrdev/herdr">upstream herdr</a>
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-666666?labelColor=333333" alt="Apache 2.0 license" /></a>
-  <a href="https://github.com/herdrdev/herdr/releases"><img src="https://img.shields.io/github/downloads/herdrdev/herdr/total?labelColor=333333&color=666666" alt="total GitHub release downloads" /></a>
-  <a href="https://github.com/herdrdev/herdr/stargazers"><img src="https://img.shields.io/github/stars/herdrdev/herdr?labelColor=333333&color=666666&logo=github" alt="GitHub stars" /></a>
-  <a href="https://github.com/herdrdev/herdr/releases/latest"><img src="https://img.shields.io/github/v/release/herdrdev/herdr?label=release&labelColor=333333&color=666666" alt="latest stable release" /></a>
-  <a href="https://formulae.brew.sh/formula/herdr"><img src="https://img.shields.io/homebrew/v/herdr?label=homebrew&labelColor=333333&color=666666" alt="Homebrew version" /></a>
-  <a href="https://x.com/herdrdev"><img src="https://img.shields.io/badge/follow-%40herdrdev-000000?logo=x&logoColor=white" alt="follow @herdrdev on X" /></a>
+  <a href="https://github.com/king0980692/herdr-hc/releases"><img src="https://img.shields.io/github/v/release/king0980692/herdr-hc?include_prereleases&label=release&labelColor=333333&color=666666" alt="latest release" /></a>
 </p>
 
 ---
 
-https://github.com/user-attachments/assets/043ec09f-4bdd-41d5-aee0-8fda6b83e267
+## What is this?
 
-**the runtime your coding agents live on.**
+**herdr-hc** is a fork of [herdr](https://github.com/herdrdev/herdr), the terminal workspace for coding agents (Claude Code, Codex, pi and the rest). It builds **herdr-native**: herdr's interface running on top of **hc** ([herdr-core](https://github.com/herdrdev/herdr-core)), a small runtime on every machine that owns the terminals your programs run in.
 
-- **detach without stopping work** — herdr keeps terminals running in a background server when you close the client or lose your SSH connection. after a server or machine restart, herdr restores the saved layout and can resume supported agent sessions; the original processes do not survive. [session state →](https://herdr.dev/docs/session-state/)
-- **several machines, one window** — keep local work and saved ssh machines together, with a combined agent list and independent reconnects. [remote machines →](https://herdr.dev/docs/connecting-machines/)
-- **never hunt for the stuck one** — every pane is marked working, blocked, or idle. when an agent stops and needs an answer, herdr says so.
-- **agent-native** — agents drive herdr through the cli and socket api: they can spawn panes, prompt each other, and wait until another agent is genuinely blocked. [agent skill →](https://herdr.dev/docs/agent-skill/)
-- **runs what you already run** — claude code, codex, cursor, opencode, grok and the rest. herdr doesn't wrap or replace them; it owns their terminals. building an agent? [add herdr support →](https://herdr.dev/docs/add-herdr-support/)
-- **keyboard and mouse, both first-class** — tmux-style prefix keys *and* click, drag, split. pick per moment, not per tool.
-- **plugins** — extend panes and workflows. [browse the marketplace →](https://herdr.dev/plugins/)
-- **one rust binary, no electron** — runs in whatever terminal you already use.
+Upstream herdr runs your programs inside its own server. herdr-native hands that job to hc on each machine and becomes a pure front end. That one change is what everything below builds on:
 
----
+- **Agents outlive the UI.** Closing, restarting or updating herdr-native only detaches. hc keeps every agent and shell running, and the next herdr-native attaches to them again.
+- **Several machines, one window.** Your laptop and every machine added with `hc machine add` appear side by side in the sidebar, with one combined agent list. Each machine's programs run on that machine; selecting it only decides where your keys go.
+- **The same layout everywhere.** Workspaces, tabs and pane arrangement live on each machine's hc core, so every viewer of that machine (herdr-native on another computer, Herdr.app) shows the same thing. Pins and done/seen state travel with the programs.
+- **A built-in files dock.** A file tree, source control and agent usage panel on the right of every tab (built from [herdr-sidebar](https://github.com/king0980692/herdr-sidebar)). It follows the workspace you look at and the folder your pane `cd`s into. In a view of another machine it runs on that machine, so it shows that machine's files.
+- **Drop local files onto remote panes.** Drag files from Finder onto a pane of another machine: they are copied there (up to 256 MB each) and their remote paths are pasted, so a remote agent can open them. Nothing appears until a file has arrived whole.
+- **Remote programs can still talk to herdr.** A bridge on each machine carries herdr API calls from programs there (the files dock, plugins, the `herdr-goto` navigator, agents reporting their sessions) back to your viewer.
+- **The remote side updates itself.** When you connect, herdr-native installs its own release on the other machine (checked against `SHA256SUMS`) and restarts its helpers there.
+- **Status at a glance.** Agents are grouped by status (pinned, done, working, idle), and a pane whose machine stops answering says so instead of freezing silently.
+
+### Where each part comes from
+
+| Part | Source | How this fork uses it |
+| --- | --- | --- |
+| hc / `herdr-core` | [herdrdev/herdr-core](https://github.com/herdrdev/herdr-core) | Used as published; install it on every machine. |
+| herdr-native (this repo) | [herdrdev/herdr](https://github.com/herdrdev/herdr) plus this fork's commits | Upstream is merged in regularly; the hc backend, multi-machine views, bridge, files dock and file drops are this fork's. |
+| files dock | [king0980692/herdr-sidebar](https://github.com/king0980692/herdr-sidebar) (`files-dock` branch), a fork of [alexarthurs/herdr-sidebar](https://github.com/alexarthurs/herdr-sidebar) | Compiled into herdr-native. |
+
+**Status:** a personal fork, released as prereleases and used daily on macOS and Linux. Windows builds are published but see little testing. It is not affiliated with the herdr project; please report problems here, not upstream.
 
 ## herdr-hc: how this fork fits together
 
@@ -152,45 +157,66 @@ sequenceDiagram
 
 ## install
 
-```bash
-curl -fsSL https://herdr.dev/install.sh | sh
-```
+You need **hc** on every machine you want to use (see [herdr-core](https://github.com/herdrdev/herdr-core)) and ordinary SSH access to the other machines.
 
-or `brew install herdr` · `mise use -g herdr` · windows: `powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"` · [endpoint-protected Windows](https://herdr.dev/docs/windows-beta/) · [binaries](https://github.com/herdrdev/herdr/releases)
+1. Download herdr-native for your platform from the [releases page](https://github.com/king0980692/herdr-hc/releases) and check it against the release's `SHA256SUMS`:
 
-then start it where the work lives:
+   ```bash
+   TAG=herdr-hc-20261129-1103fc58     # the newest tag on the releases page
+   ASSET=herdr-native-macos-aarch64   # or -macos-x86_64, -linux-x86_64, -linux-aarch64
+   curl -fLO https://github.com/king0980692/herdr-hc/releases/download/$TAG/$ASSET
+   curl -fLO https://github.com/king0980692/herdr-hc/releases/download/$TAG/SHA256SUMS
+   grep " $ASSET\$" SHA256SUMS | shasum -a 256 -c -    # Linux: sha256sum -c -
+   install -m 755 $ASSET ~/.local/bin/herdr-native
+   ```
 
-```bash
-herdr
-```
+   Windows: `herdr-native-windows-x86_64.zip` holds `herdr-native.exe` and its ConPTY runtime.
 
-run your agents, split panes, walk away. `ctrl+b q` detaches, `herdr` reattaches. [quick start →](https://herdr.dev/docs/quick-start/)
+2. Add the other machines to hc (an SSH host or alias):
 
-## docs
+   ```bash
+   hc machine add workbox
+   ```
 
-everything lives at [herdr.dev/docs](https://herdr.dev/docs/): [quick start](https://herdr.dev/docs/quick-start/) · [concepts](https://herdr.dev/docs/concepts/) · [supported agents](https://herdr.dev/docs/agents/) · [keyboard](https://herdr.dev/docs/keyboard/) · [configuration](https://herdr.dev/docs/configuration/) · [session state](https://herdr.dev/docs/session-state/) · [connecting machines](https://herdr.dev/docs/connecting-machines/) · [remote](https://herdr.dev/docs/persistence-remote/) · [integrations](https://herdr.dev/docs/integrations/) · [add herdr support to your agent](https://herdr.dev/docs/add-herdr-support/) · [plugins](https://herdr.dev/docs/plugins/) · [socket api](https://herdr.dev/docs/socket-api/)
+3. Start it:
 
-## thanks
+   ```bash
+   herdr-native
+   ```
 
-every past sponsor and backer is listed in [SPONSORS.md](./SPONSORS.md) — thank you 🐑
+   The other machines appear in the sidebar and connect on their own. The first connection installs the same release there.
 
-enterprise / partnership: hey@herdr.dev
+**Updating:** replace the binary and restart herdr-native. Your programs keep running in hc throughout; the other machines pick up the new release the next time you connect.
 
-## agent instructions
+herdr-native keeps its state apart from an installed upstream herdr (`~/.config/herdr-native/` instead of `~/.config/herdr/`), so the two can live side by side.
 
-if you are an ai agent helping with this repository, read [`AGENTS.md`](./AGENTS.md) before making changes and read [`CONTRIBUTING.md`](./CONTRIBUTING.md) before opening issues or PRs.
+## using it
+
+Everything from upstream herdr works the same: split panes, `ctrl+b` as the prefix, mouse everywhere, `ctrl+b q` to detach. Additions in this fork:
+
+- `prefix+f` shows or hides the files dock; `prefix+shift+f` moves the keys into it and back.
+- The settings page (`?`) has a **Files** section for the dock's options.
+- Drop files from Finder onto a pane of another machine to send them there.
+
+Configuration lives in `~/.config/herdr-native/config.toml` and follows [herdr's configuration reference](https://herdr.dev/docs/configuration/). Docs for this fork's features, not yet published elsewhere, are in [`docs/next`](docs/next/website/src/content/docs/connecting-machines.mdx).
 
 ## development
 
 ```bash
-git clone https://github.com/herdrdev/herdr
-cd herdr
-cargo build --release
+git clone https://github.com/king0980692/herdr-hc
+cd herdr-hc
+cargo build --release --features native-entry   # builds herdr-native
 
 just test        # unit tests
 just check       # formatting, tests, and maintenance checks
 ```
 
-## license
+- **Releases:** push a tag named `herdr-hc-<yyyymmdd>-<short sha>`; [`herdr-hc-release.yml`](.github/workflows/herdr-hc-release.yml) builds every platform and publishes a prerelease with `SHA256SUMS`.
+- **Following upstream:** `git remote add herdrdev https://github.com/herdrdev/herdr.git`, then `git fetch herdrdev && git merge herdrdev/master` before a release.
+- **AI agents** working on this repository: read [`AGENTS.md`](./AGENTS.md) first.
 
-Herdr is licensed under the [Apache License 2.0](LICENSE).
+## credits and license
+
+Built on [herdr](https://github.com/herdrdev/herdr) by the herdr authors and on [herdr-core](https://github.com/herdrdev/herdr-core). The files dock comes from [herdr-sidebar](https://github.com/alexarthurs/herdr-sidebar) by Alex Arthurs (MIT).
+
+This fork is licensed under the [Apache License 2.0](LICENSE), like upstream herdr.
