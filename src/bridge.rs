@@ -40,6 +40,10 @@ const ALLOWED_METHODS: &[&str] = &[
     "tab.rename",
     "workspace.list",
     "workspace.get",
+    // A navigator there (herdr-goto on M-s) reads the whole tree and goes to
+    // a workspace in it, as it does to a tab or pane.
+    "session.snapshot",
+    "workspace.focus",
     // The files dock there follows what this viewer looks at.
     "session.viewed",
     "pane.swap",
@@ -829,11 +833,20 @@ mod tests {
     #[test]
     fn only_methods_a_plugin_pane_needs_go_through() {
         assert!(allowed(br#"{"id":"1","method":"pane.list","params":{}}"#).is_ok());
+        // A navigator there reads the tree and goes to a workspace.
+        for method in ["session.snapshot", "workspace.focus"] {
+            assert!(
+                allowed(format!(r#"{{"method":"{method}"}}"#).as_bytes()).is_ok(),
+                "{method}"
+            );
+        }
         for method in [
             "server.stop",
             "plugin.action.invoke",
             "config.set",
             "worktree.remove",
+            // It makes a worktree (and runs git) on this machine.
+            "worktree.open",
         ] {
             let refused = allowed(format!(r#"{{"method":"{method}"}}"#).as_bytes()).unwrap_err();
             assert!(
