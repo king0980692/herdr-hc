@@ -466,3 +466,73 @@ async fn hc_recovery_missing_terminal_backs_off_without_run_or_substitute_attach
     assert_eq!(client.next_id.load(Ordering::Relaxed), 3);
     assert!(app.hc_recovery.deadline().unwrap() > std::time::Instant::now());
 }
+
+/// A files dock (the session terminal) on `t1`, attached to nothing yet.
+fn install_dock(app: &mut crate::app::App) -> crate::terminal::TerminalId {
+    let pane_id = crate::layout::PaneId::alloc();
+    let terminal_id = crate::terminal::TerminalId::alloc();
+    app.state.terminals.insert(
+        terminal_id.clone(),
+        crate::terminal::TerminalState::new(terminal_id.clone(), "/remote".into())
+            .with_hc_binding(Some(json!({"core_id":"core-test","address":"t1"}))),
+    );
+    app.state.session_terminal = Some(crate::app::session_terminal::SessionTerminalState {
+        pane_id,
+        terminal_id: terminal_id.clone(),
+        role: "files".into(),
+        cols: 32,
+        rows: 20,
+    });
+    terminal_id
+}
+
+#[tokio::test]
+async fn hc_recovery_reattaches_the_files_dock_and_drops_one_gone_while_away() {
+    // Still there after the reconnect: attached again, so it takes input.
+    let (factory, source) = TerminalFactory::test_source(None);
+    let mut kept = app(factory);
+    let id = install_dock(&mut kept);
+    let (client, mut server) = test_client();
+    publish(&source, 2, Some(client));
+    kept.hc_source_changed(2);
+    kept.run_hc_recovery(std::time::Instant::now());
+    tokio::join!(finish(&mut kept, &id), attach(&mut server));
+    assert!(kept.state.session_terminal.is_some());
+    assert!(kept.terminal_runtimes.get(&id).is_some());
+
+    // Removed from the core while away: dropped, for a new one to start.
+    let (factory, source) = TerminalFactory::test_source(None);
+    let mut gone = app(factory);
+    let id = install_dock(&mut gone);
+    let (client, mut server) = test_client();
+    publish(&source, 2, Some(client));
+    gone.hc_source_changed(2);
+    gone.run_hc_recovery(std::time::Instant::now());
+    let refuse = async {
+        // hc no longer has it: subscribing to it is refused.
+        let request = rpc(&mut server).await;
+        assert_eq!(request["method"], "events.subscribe");
+        let refusal = Frame {
+            channel: 0,
+            kind: DATA,
+            payload: Bytes::from(
+                json!({"id":request["id"],"error":{"code":-32000,
+                    "message":"no terminal \"t1\"","data":{"kind":"not_found"}}})
+                .to_string(),
+            ),
+        };
+        server.write_all(&refusal.encode().unwrap()).await.unwrap();
+    };
+    let dropped = async {
+        timeout(Duration::from_secs(2), async {
+            while gone.state.session_terminal.is_some() {
+                let event = gone.event_rx.recv().await.unwrap();
+                gone.handle_internal_event(event);
+            }
+        })
+        .await
+        .expect("the gone dock was not dropped");
+    };
+    tokio::join!(dropped, refuse);
+    assert!(!gone.state.terminals.contains_key(&id));
+}

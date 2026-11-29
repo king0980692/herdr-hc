@@ -73,6 +73,21 @@ impl App {
                     .filter(|p| &p.terminal_id == id)
                     .map(|p| p.pane_id)
             })
+            // The session terminal (the files dock) is reattached as any pane.
+            .or_else(|| {
+                self.state
+                    .session_terminal
+                    .as_ref()
+                    .filter(|s| &s.terminal_id == id)
+                    .map(|s| s.pane_id)
+            })
+    }
+
+    fn is_session_terminal(&self, id: &TerminalId) -> bool {
+        self.state
+            .session_terminal
+            .as_ref()
+            .is_some_and(|session| &session.terminal_id == id)
     }
     fn hc_recovery_binding(&self, id: &TerminalId) -> Option<TerminalBinding> {
         let terminal = self.state.terminals.get(id)?;
@@ -338,7 +353,18 @@ impl App {
                         terminal.restore_error = None;
                     }
                     let id = recovered.id;
+                    let finished = runtime.hc_snapshot().is_some_and(|snapshot| {
+                        snapshot.terminal.facts.get("state")
+                            == Some(&serde_json::Value::from("finished"))
+                    });
                     drop(self.terminal_runtimes.insert(id.clone(), runtime));
+                    // The files dock ended while away: a new one starts in
+                    // its place when it may.
+                    if finished && self.is_session_terminal(&id) {
+                        self.handle_session_terminal_exit(Instant::now());
+                        changed = true;
+                        continue;
+                    }
                     let focused = self.state.outer_terminal_focus != Some(false)
                         && match self.state.popup_pane.as_ref() {
                             Some(popup) => popup.terminal_id == id,
@@ -361,6 +387,17 @@ impl App {
                     changed = true;
                 }
                 Err(error) => {
+                    // The files dock is gone from the core: a new one starts
+                    // in its place when it may (retrying would never attach).
+                    if self.is_session_terminal(&recovered.id)
+                        && (error.kind() == std::io::ErrorKind::NotFound
+                            || error.to_string().contains("\"not_found\""))
+                    {
+                        self.hc_recovery.pending.remove(&recovered.id);
+                        self.handle_session_terminal_exit(Instant::now());
+                        changed = true;
+                        continue;
+                    }
                     if let Some(terminal) = self.state.terminals.get_mut(&recovered.id) {
                         let error = error.to_string();
                         changed |= terminal.restore_error.as_ref() != Some(&error);
