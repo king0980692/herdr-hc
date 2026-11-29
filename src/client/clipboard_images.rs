@@ -131,10 +131,12 @@ pub(super) enum FileDrop {
     Refuse(String),
 }
 
+/// A drop reaches us as a bracketed paste (the client turns that mode on in
+/// its terminal); keys typed are never one, so a typed `/` stays a key.
 #[cfg(unix)]
 pub(super) fn file_drop(data: &[u8]) -> FileDrop {
-    let Some(paths) = std::str::from_utf8(data)
-        .ok()
+    let Some(paths) = bracketed_paste_payload(data)
+        .and_then(|pasted| std::str::from_utf8(pasted).ok())
         .and_then(crate::protocol::file_drop::dropped_paths)
     else {
         return FileDrop::Text;
@@ -316,9 +318,17 @@ mod file_drop_tests {
             ])
         );
         // A folder among them: refused, by name.
-        let folder = format!("{} {}", word(&a), word(&root));
+        let folder = format!("\x1b[200~{} {}\x1b[201~", word(&a), word(&root));
         assert!(matches!(
             file_drop(folder.as_bytes()),
+            FileDrop::Refuse(reason) if reason.contains("folders are not sent yet")
+        ));
+        // Keys are typed, never dropped: a `/` (a folder's path too) or a
+        // file's path typed out go through as they are. Only a paste is read.
+        assert_eq!(file_drop(b"/"), FileDrop::Text);
+        assert_eq!(file_drop(word(&a).as_bytes()), FileDrop::Text);
+        assert!(matches!(
+            file_drop(b"\x1b[200~/\x1b[201~"),
             FileDrop::Refuse(reason) if reason.contains("folders are not sent yet")
         ));
         // Typing and text that is not only paths go through as they are.

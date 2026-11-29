@@ -1114,6 +1114,11 @@ impl ClientShellState {
         if self.popup_pending || self.overlay.is_some() || self.mode != ClientShellMode::Terminal {
             return None;
         }
+        // The files dock has the keys: what is typed or pasted is its own,
+        // never a file for the pane beneath.
+        if self.dock_input_terminal().is_some() {
+            return None;
+        }
         self.focused_pane_id()
             .map(crate::protocol::ClientClipboardImageTarget::Pane)
     }

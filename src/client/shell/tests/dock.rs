@@ -315,3 +315,41 @@ fn the_files_settings_section_changes_the_dock_and_the_endpoints_settings() {
     assert_eq!(params.key, "custom_editor");
     assert_eq!(params.value, serde_json::Value::String("nvim".into()));
 }
+
+#[test]
+fn with_the_dock_holding_the_keys_nothing_is_taken_as_a_file_for_the_pane() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(snapshot()));
+    state.set_pane_surface(surface());
+    state.set_endpoint_session_terminal_supported(&ClientEndpointId::Local, true);
+    state.take_session_terminal_views(150, 20);
+    assert!(state.set_endpoint_session_terminal(&ClientEndpointId::Local, dock_update("files")));
+    state.compose(150, 20).expect("frame");
+    assert!(matches!(
+        state.clipboard_image_target(),
+        Some(crate::protocol::ClientClipboardImageTarget::Pane(_))
+    ));
+
+    // A click in the dock gives it the keys: no pane is a target any more,
+    // and a typed `/` (its Find) goes to the dock.
+    let dock = state.hits.dock.clone().expect("dock hit");
+    click(&mut state, dock.rect.x + 2, dock.rect.y + 3);
+    assert!(state.dock_focused);
+    assert_eq!(state.clipboard_image_target(), None);
+    let slash = state.handle_input_bytes(b"/");
+    assert!(matches!(
+        &slash.requests[..],
+        [ClientMessage::ClientShellPopupInput { terminal_id, .. }] if terminal_id == "term_dock"
+    ));
+
+    // Back in a pane: it is the target again.
+    state.set_pane_surface(surface());
+    state.compose(150, 20).expect("frame");
+    let pane = state.hits.panes[0].clone();
+    click(&mut state, pane.inner_rect.x, pane.inner_rect.y);
+    assert!(!state.dock_focused);
+    assert!(matches!(
+        state.clipboard_image_target(),
+        Some(crate::protocol::ClientClipboardImageTarget::Pane(_))
+    ));
+}
