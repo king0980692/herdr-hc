@@ -178,7 +178,11 @@ jobs:
           # from this release (see src/bridge.rs).
           HERDR_RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           HERDR_RELEASE_REPO: ${{ github.repository }}
-        run: cargo build --release --locked ${{ matrix.features }} --target ${{ matrix.target }}
+        # When its commit was made orders releases on those machines: a viewer
+        # never replaces a newer release there with its own.
+        run: |
+          export HERDR_RELEASE_TIME="$(git log -1 --format=%ct)"
+          cargo build --release --locked ${{ matrix.features }} --target ${{ matrix.target }}
 
       - name: Package
         run: |
@@ -247,7 +251,10 @@ jobs:
         env:
           HERDR_RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           HERDR_RELEASE_REPO: ${{ github.repository }}
-        run: cargo build --release --locked ${{ matrix.features }} --target x86_64-pc-windows-msvc
+        shell: pwsh
+        run: |
+          $env:HERDR_RELEASE_TIME = (git log -1 --format=%ct)
+          cargo build --release --locked ${{ matrix.features }} --target x86_64-pc-windows-msvc
 
       - name: Package
         shell: pwsh

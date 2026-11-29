@@ -226,7 +226,22 @@ fn remote_plugin(
 /// for its architecture from `release` (`(repository, tag)`), then each
 /// plugin's copy and its release binary. Everything is verified against the
 /// release's SHA256SUMS and written under ~/.local/share/herdr-native.
-fn install_script(release: Option<(&str, &str)>, plugins: &[RemotePlugin]) -> String {
+/// A published build of herdr-native: where it is, its tag, and when its
+/// commit was made (seconds), which orders releases (a tag has a date only).
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(unix), allow(dead_code))]
+struct Release<'a> {
+    repo: &'a str,
+    tag: &'a str,
+    time: u64,
+}
+
+/// The install script's exit code when the machine has a newer release than
+/// the one offered: it is kept.
+#[cfg_attr(not(unix), allow(dead_code))]
+const NEWER_THERE: i64 = 10;
+
+fn install_script(release: Option<Release>, plugins: &[RemotePlugin]) -> String {
     let mut script = String::from(
         r#"set -u
 base="$HOME/.local/share/herdr-native"
@@ -256,15 +271,26 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$base/bin" "$base/plugins"
 "#,
     );
-    if let Some((repo, tag)) = release {
+    if let Some(Release { repo, tag, time }) = release {
+        // A release made later than this one stays: viewers of two releases
+        // must not replace each other's in turn.
         script.push_str(&format!(
-            r#"if [ "$(cat "$base/bin/.release" 2>/dev/null)" != '{tag}' ]; then
+            r#"have=$(cat "$base/bin/.release" 2>/dev/null)
+have_time=$(cat "$base/bin/.release-time" 2>/dev/null)
+case "$have_time" in ''|*[!0-9]*) have_time=0 ;; esac
+if [ "$have" = '{tag}' ]; then
+    printf '%s' '{time}' > "$base/bin/.release-time"
+elif [ "$have_time" -gt {time} ]; then
+    printf 'herdr-native install: %s there is newer than {tag}; kept\n' "$have" >&2
+    newer=1
+else
     url='https://github.com/{repo}/releases/download/{tag}'
     fetch "$url/SHA256SUMS" "$tmp/sums" || fail "SHA256SUMS of {tag} unavailable"
     fetch "$url/herdr-native-linux-$arch" "$tmp/herdr-native" || fail "herdr-native-linux-$arch of {tag} unavailable"
     verified "$tmp/sums" "herdr-native-linux-$arch" "$tmp/herdr-native" || fail "herdr-native-linux-$arch does not match SHA256SUMS"
     chmod 0755 "$tmp/herdr-native" && mv -f "$tmp/herdr-native" "$base/bin/herdr-native" || fail "could not install herdr-native"
     printf '%s' '{tag}' > "$base/bin/.release"
+    printf '%s' '{time}' > "$base/bin/.release-time"
 fi
 "#
         ));
@@ -320,6 +346,9 @@ fi
         }
     }
     script.push_str("printf 'herdr-native install: done\\n'\n");
+    script.push_str(&format!(
+        "[ \"${{newer:-0}}\" = 1 ] && exit {NEWER_THERE}\nexit 0\n"
+    ));
     script
 }
 
@@ -486,15 +515,25 @@ mod relay {
     }
 }
 
-/// The release a bridge relay was started from.
+/// The release a bridge relay was started from, and when it was made.
 #[cfg_attr(not(unix), allow(dead_code))]
 const RELAY_RELEASE_LABEL: &str = "herdr-native.release";
-
-/// Whether a relay with these labels runs `release` (any relay does when the
-/// viewer has no release of its own on that machine).
 #[cfg_attr(not(unix), allow(dead_code))]
-fn relay_is_current(labels: &serde_json::Value, release: Option<&str>) -> bool {
-    release.is_none_or(|release| labels[RELAY_RELEASE_LABEL].as_str() == Some(release))
+const RELAY_RELEASE_TIME_LABEL: &str = "herdr-native.release-time";
+
+/// Whether a relay with these labels may stay for a viewer of `release`
+/// (`(tag, time)`; none when the viewer put no release of its own there): it
+/// runs that release, or one made later. Only an older one is replaced, so
+/// viewers of two releases do not replace each other's in turn.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn relay_is_current(labels: &serde_json::Value, release: Option<(&str, u64)>) -> bool {
+    release.is_none_or(|(tag, time)| {
+        labels[RELAY_RELEASE_LABEL].as_str() == Some(tag)
+            || labels[RELAY_RELEASE_TIME_LABEL]
+                .as_str()
+                .and_then(|made| made.parse::<u64>().ok())
+                .is_some_and(|made| made > time)
+    })
 }
 
 #[cfg(all(unix, not(test)))]
@@ -514,8 +553,15 @@ mod host {
     const ROLE_LABEL: &str = "herdr-native.role";
     const ROLE_BRIDGE: &str = "bridge";
     /// This viewer's release, which `install` puts on the machine.
-    fn release_tag() -> Option<&'static str> {
-        option_env!("HERDR_RELEASE_TAG").filter(|tag| !tag.is_empty())
+    fn release() -> Option<Release<'static>> {
+        let tag = option_env!("HERDR_RELEASE_TAG").filter(|tag| !tag.is_empty())?;
+        Some(Release {
+            repo: option_env!("HERDR_RELEASE_REPO").unwrap_or("king0980692/herdr-hc"),
+            tag,
+            time: option_env!("HERDR_RELEASE_TIME")
+                .and_then(|time| time.trim().parse().ok())
+                .unwrap_or(0),
+        })
     }
 
     /// Starts the relay on this core, or finds the one running, and answers
@@ -529,7 +575,10 @@ mod host {
         // Only a machine that has this viewer's release now runs a relay
         // from it.
         let installed = install(client).await;
-        let address = match find_relay(client, release_tag().filter(|_| installed)).await? {
+        let current = release()
+            .filter(|_| installed)
+            .map(|release| (release.tag, release.time));
+        let address = match find_relay(client, current).await? {
             Some(address) => address,
             None => start_relay(client, &core).await?,
         };
@@ -601,11 +650,14 @@ mod host {
         }
     }
 
-    /// The relay running on this core. One from another release than
+    /// The relay running on this core. One from a release older than
     /// `release` (which `install` just put there) is ended: it still runs the
     /// build that was replaced. Its socket path stays, so programs there
-    /// reconnect to the new one.
-    async fn find_relay(client: &Client, release: Option<&str>) -> io::Result<Option<String>> {
+    /// reconnect to the new one. One from a newer release stays.
+    async fn find_relay(
+        client: &Client,
+        release: Option<(&str, u64)>,
+    ) -> io::Result<Option<String>> {
         let list = client.call("terminal.list", json!({"all": false})).await?;
         let relays = list["terminals"]
             .as_array()
@@ -651,8 +703,12 @@ exec "$bin" bridge-relay --socket "$HOME/.local/state/herdr-native/run/$1.sock""
         let mut labels = serde_json::Map::new();
         labels.insert(crate::hc_entry::HIDDEN_LABEL.into(), "1".into());
         labels.insert(ROLE_LABEL.into(), ROLE_BRIDGE.into());
-        if let Some(release) = release_tag() {
-            labels.insert(super::RELAY_RELEASE_LABEL.into(), release.into());
+        if let Some(release) = release() {
+            labels.insert(super::RELAY_RELEASE_LABEL.into(), release.tag.into());
+            labels.insert(
+                super::RELAY_RELEASE_TIME_LABEL.into(),
+                release.time.to_string().into(),
+            );
         }
         let reply = client
             .call(
@@ -687,12 +743,7 @@ exec "$bin" bridge-relay --socket "$HOME/.local/state/herdr-native/run/$1.sock""
                 )
             })
             .collect();
-        let release = release_tag().map(|tag| {
-            (
-                option_env!("HERDR_RELEASE_REPO").unwrap_or("king0980692/herdr-hc"),
-                tag,
-            )
-        });
+        let release = release();
         if release.is_none() && plugins.is_empty() {
             return false;
         }
@@ -730,7 +781,11 @@ exec "$bin" bridge-relay --socket "$HOME/.local/state/herdr-native/run/$1.sock""
             }
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }
-        if record["exit_code"] != 0 {
+        // A newer release is there (another viewer's): it stays, and so does
+        // its relay.
+        if record["exit_code"] == NEWER_THERE {
+            tracing::info!("the machine has a newer herdr-native release; kept");
+        } else if record["exit_code"] != 0 {
             let output = client
                 .call("terminal.read", json!({"terminal": address}))
                 .await
@@ -765,22 +820,95 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_relay_from_another_release_is_outdated() {
-        let labels = |release: Option<&str>| {
+    fn only_a_relay_from_an_older_release_is_replaced() {
+        let labels = |release: Option<(&str, Option<&str>)>| {
             let mut labels =
                 serde_json::json!({"herdr-native.role": "bridge", "herdr-native.hidden": "1"});
-            if let Some(release) = release {
-                labels[RELAY_RELEASE_LABEL] = serde_json::json!(release);
+            if let Some((tag, time)) = release {
+                labels[RELAY_RELEASE_LABEL] = serde_json::json!(tag);
+                if let Some(time) = time {
+                    labels[RELAY_RELEASE_TIME_LABEL] = serde_json::json!(time);
+                }
             }
             labels
         };
-        assert!(relay_is_current(&labels(Some("r2")), Some("r2")));
-        // Started from the build that was replaced, or before relays said.
-        assert!(!relay_is_current(&labels(Some("r1")), Some("r2")));
-        assert!(!relay_is_current(&labels(None), Some("r2")));
-        // No release put there (a local build, or the install failed): kept.
-        assert!(relay_is_current(&labels(Some("r1")), None));
+        let r2 = Some(("r2", 200));
+        assert!(relay_is_current(&labels(Some(("r2", Some("200")))), r2));
+        // Older: the build that was replaced, or from before relays said.
+        assert!(!relay_is_current(&labels(Some(("r1", Some("100")))), r2));
+        assert!(!relay_is_current(&labels(Some(("r1", None))), r2));
+        assert!(!relay_is_current(&labels(None), r2));
+        // Newer (another viewer's): it stays, so the two do not take turns.
+        assert!(relay_is_current(&labels(Some(("r3", Some("300")))), r2));
+        assert!(!relay_is_current(&labels(Some(("r3", Some("x")))), r2));
+        // No release put there (a local build, a failed or newer install):
+        // whatever runs stays.
+        assert!(relay_is_current(&labels(Some(("r1", Some("100")))), None));
         assert!(relay_is_current(&labels(None), None));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_newer_release_there_is_kept_and_the_same_one_is_not_fetched_again() {
+        let home = std::env::temp_dir().join(format!(
+            "herdr-bridge-install-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let bin = home.join(".local/share/herdr-native/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        // Downloading is never reached in these cases: a fetch fails loudly.
+        let run = |tag: &str, time: u64| {
+            let script = install_script(
+                Some(Release {
+                    repo: "owner/repo",
+                    tag,
+                    time,
+                }),
+                &[],
+            )
+            .replace(
+                "fetch() {",
+                "fetch() { echo FETCHED >&2; return 1; }\nunused() {",
+            );
+            std::process::Command::new("sh")
+                .arg("-c")
+                .arg(script)
+                .env("HOME", &home)
+                .output()
+                .unwrap()
+        };
+        let read = |name: &str| std::fs::read_to_string(bin.join(name)).unwrap_or_default();
+
+        // A newer release is there: kept, and it says so.
+        std::fs::write(bin.join(".release"), "r3").unwrap();
+        std::fs::write(bin.join(".release-time"), "300").unwrap();
+        let out = run("r2", 200);
+        assert_eq!(out.status.code(), Some(NEWER_THERE as i32));
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("FETCHED"));
+        assert_eq!(
+            (read(".release"), read(".release-time")),
+            ("r3".into(), "300".into())
+        );
+
+        // The same release (put there by a viewer that kept no time): not
+        // fetched again; its time is noted.
+        std::fs::write(bin.join(".release"), "r2").unwrap();
+        std::fs::remove_file(bin.join(".release-time")).unwrap();
+        let out = run("r2", 200);
+        assert_eq!(out.status.code(), Some(0));
+        assert_eq!(read(".release-time"), "200");
+
+        // An older one: replaced (here the download is what fails).
+        std::fs::write(bin.join(".release"), "r1").unwrap();
+        std::fs::write(bin.join(".release-time"), "100").unwrap();
+        let out = run("r2", 200);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("FETCHED"));
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
@@ -874,7 +1002,14 @@ mod tests {
                 files: vec!["run.sh".into()],
             },
         };
-        let script = install_script(Some(("owner/repo", "tag-1")), &[plugin]);
+        let script = install_script(
+            Some(Release {
+                repo: "owner/repo",
+                tag: "tag-1",
+                time: 1,
+            }),
+            &[plugin],
+        );
         assert!(script.contains("https://github.com/owner/repo/releases/download/tag-1"));
         assert!(script.contains("herdr-native-linux-$arch"));
         assert!(script.contains(r#"archive="https://example.test/v1.2.3/side-$target.tar.gz""#));
