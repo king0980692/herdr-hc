@@ -556,7 +556,7 @@ mod host {
     fn release() -> Option<Release<'static>> {
         let tag = option_env!("HERDR_RELEASE_TAG").filter(|tag| !tag.is_empty())?;
         Some(Release {
-            repo: option_env!("HERDR_RELEASE_REPO").unwrap_or("king0980692/herdr-hc"),
+            repo: option_env!("HERDR_RELEASE_REPO").unwrap_or("king0980692/herdr-native"),
             tag,
             time: option_env!("HERDR_RELEASE_TIME")
                 .and_then(|time| time.trim().parse().ok())

@@ -1,7 +1,7 @@
-# herdr-hc
+# herdr-native
 
 <p align="center">
-  <img src="assets/logo.png" alt="herdr-hc" width="100" />
+  <img src="assets/logo.png" alt="herdr-native" width="100" />
 </p>
 
 <p align="center">
@@ -9,19 +9,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/king0980692/herdr-hc/releases">releases</a> · <a href="#install">install</a> · <a href="#herdr-hc-how-this-fork-fits-together">how it fits together</a> · <a href="https://github.com/herdrdev/herdr">upstream herdr</a>
+  <a href="https://github.com/king0980692/herdr-native/releases">releases</a> · <a href="#install">install</a> · <a href="#how-this-fork-fits-together">how it fits together</a> · <a href="https://github.com/herdrdev/herdr">upstream herdr</a>
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-666666?labelColor=333333" alt="Apache 2.0 license" /></a>
-  <a href="https://github.com/king0980692/herdr-hc/releases"><img src="https://img.shields.io/github/v/release/king0980692/herdr-hc?include_prereleases&label=release&labelColor=333333&color=666666" alt="latest release" /></a>
+  <a href="https://github.com/king0980692/herdr-native/releases"><img src="https://img.shields.io/github/v/release/king0980692/herdr-native?include_prereleases&label=release&labelColor=333333&color=666666" alt="latest release" /></a>
 </p>
 
 ---
 
 ## What is this?
 
-**herdr-hc** is a fork of [herdr](https://github.com/herdrdev/herdr), the terminal workspace for coding agents (Claude Code, Codex, pi and the rest). It builds **herdr-native**: herdr's interface running on top of **hc** ([herdr-core](https://github.com/herdrdev/herdr-core)), a small runtime on every machine that owns the terminals your programs run in.
+This repository is a fork of [herdr](https://github.com/herdrdev/herdr), the terminal workspace for coding agents (Claude Code, Codex, pi and the rest). It builds **herdr-native**: herdr's interface running on top of **hc** ([herdr-core](https://github.com/herdrdev/herdr-core)), a small runtime on every machine that owns the terminals your programs run in.
 
 Upstream herdr runs your programs inside its own server. herdr-native hands that job to hc on each machine and becomes a pure front end. That one change is what everything below builds on:
 
@@ -44,7 +44,7 @@ Upstream herdr runs your programs inside its own server. herdr-native hands that
 
 **Status:** a personal fork, released as prereleases and used daily on macOS and Linux. Windows builds are published but see little testing. It is not affiliated with the herdr project; please report problems here, not upstream.
 
-## herdr-hc: how this fork fits together
+## how this fork fits together
 
 This fork builds **herdr-native**: the herdr UI running on top of **hc** (`herdr-core`), which owns every program's terminal on each machine. Programs live in hc, not in herdr-native, so closing, restarting or updating herdr-native never stops them. One window shows this machine and any number of other machines side by side.
 
@@ -159,13 +159,13 @@ sequenceDiagram
 
 You need **hc** on every machine you want to use (see [herdr-core](https://github.com/herdrdev/herdr-core)) and ordinary SSH access to the other machines.
 
-1. Download herdr-native for your platform from the [releases page](https://github.com/king0980692/herdr-hc/releases) and check it against the release's `SHA256SUMS`:
+1. Download herdr-native for your platform from the [releases page](https://github.com/king0980692/herdr-native/releases) and check it against the release's `SHA256SUMS`:
 
    ```bash
    TAG=herdr-hc-20261129-1103fc58     # the newest tag on the releases page
    ASSET=herdr-native-macos-aarch64   # or -macos-x86_64, -linux-x86_64, -linux-aarch64
-   curl -fLO https://github.com/king0980692/herdr-hc/releases/download/$TAG/$ASSET
-   curl -fLO https://github.com/king0980692/herdr-hc/releases/download/$TAG/SHA256SUMS
+   curl -fLO https://github.com/king0980692/herdr-native/releases/download/$TAG/$ASSET
+   curl -fLO https://github.com/king0980692/herdr-native/releases/download/$TAG/SHA256SUMS
    grep " $ASSET\$" SHA256SUMS | shasum -a 256 -c -    # Linux: sha256sum -c -
    install -m 755 $ASSET ~/.local/bin/herdr-native
    ```
@@ -203,8 +203,8 @@ Configuration lives in `~/.config/herdr-native/config.toml` and follows [herdr's
 ## development
 
 ```bash
-git clone https://github.com/king0980692/herdr-hc
-cd herdr-hc
+git clone https://github.com/king0980692/herdr-native
+cd herdr-native
 cargo build --release --features native-entry   # builds herdr-native
 
 just test        # unit tests
