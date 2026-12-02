@@ -46,7 +46,7 @@ impl ClientContextMenuOverlay {
                 ),
             ],
             ClientContextMenuTarget::Tab { .. } => vec![
-                item("New tab", Action::NewTab),
+                item("New workspace", Action::NewWorkspace),
                 item("Rename", Action::Rename),
                 item("Close", Action::Close),
             ],
@@ -311,34 +311,34 @@ impl ClientShellState {
             outcome,
         );
         match action {
-            ClientContextMenuAction::NewTab => {
-                if self.config.prompt_new_tab_name {
-                    let default_name = (self
-                        .snapshot
-                        .as_deref()
-                        .map(|snapshot| {
-                            snapshot
-                                .tabs
-                                .iter()
-                                .filter(|tab| tab.workspace_id == workspace_id)
-                                .count()
-                        })
-                        .unwrap_or(0)
-                        + 1)
-                    .to_string();
+            ClientContextMenuAction::NewWorkspace => {
+                let cwd = self.snapshot.as_deref().and_then(|snapshot| {
+                    snapshot
+                        .workspaces
+                        .iter()
+                        .find(|candidate| candidate.workspace_id == workspace_id)
+                        .map(|workspace| workspace.new_workspace_cwd.clone())
+                });
+                let suggested_name = cwd
+                    .as_deref()
+                    .map(std::path::Path::new)
+                    .map(crate::workspace::derive_label_from_cwd)
+                    .unwrap_or_else(|| "workspace".to_owned());
+                if self.config.prompt_new_workspace_name {
                     self.overlay = Some(ClientShellOverlay::Rename(ClientRenameOverlay {
-                        title: "new tab",
-                        input: TextEditor::new(&default_name, true),
-                        target: ClientRenameTarget::NewTab {
-                            workspace_id,
-                            default_name,
+                        title: "new workspace",
+                        input: TextEditor::new(&suggested_name, true),
+                        target: ClientRenameTarget::NewWorkspace {
+                            source_workspace_id: Some(workspace_id),
+                            cwd,
+                            suggested_name,
                         },
                     }));
                 } else {
                     self.push_endpoint_method(
-                        Method::TabCreate(crate::api::schema::TabCreateParams {
-                            workspace_id: Some(workspace_id),
-                            cwd: None,
+                        Method::WorkspaceCreate(crate::api::schema::WorkspaceCreateParams {
+                            source_workspace_id: Some(workspace_id),
+                            cwd,
                             focus: true,
                             label: None,
                             env: Default::default(),

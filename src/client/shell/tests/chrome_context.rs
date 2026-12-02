@@ -487,8 +487,10 @@ fn global_menu_opens_from_sidebar_and_routes_client_actions() {
 }
 
 #[test]
-fn new_tab_overlay_owns_text_cursor_and_submits_public_api_request() {
-    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+fn new_tab_key_opens_workspace_overlay_and_submits_workspace_create() {
+    let mut config = Config::default();
+    config.ui.prompt_new_workspace_name = true;
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&config));
     state.set_snapshot(Box::new(snapshot()));
     state.set_pane_surface(surface());
     let mut open = ClientShellInput::default();
@@ -497,7 +499,7 @@ fn new_tab_overlay_owns_text_cursor_and_submits_public_api_request() {
         &mut open,
     );
     assert!(open.actions.is_empty());
-    let frame = state.compose(106, 20).expect("new tab overlay");
+    let frame = state.compose(106, 20).expect("new workspace overlay");
     let text = frame
         .cells
         .chunks(frame.width as usize)
@@ -508,28 +510,63 @@ fn new_tab_overlay_owns_text_cursor_and_submits_public_api_request() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(text.contains("new tab"));
+    assert!(text.contains("new workspace"));
     assert!(text.contains("save"));
-    let restored = frame.to_ratatui_buffer().expect("overlay frame");
-    assert!(!restored
-        .cell((26, 7))
-        .expect("overlay title cell")
-        .modifier
-        .contains(Modifier::DIM));
     assert!(frame.cursor.as_ref().is_some_and(|cursor| cursor.visible));
 
     assert!(state.handle_input_bytes(b"logs").actions.is_empty());
     let create = state.handle_input_bytes(b"\r");
     let [ClientShellAction::Endpoint { request, .. }] = &create.actions[..] else {
-        panic!("new tab save should use endpoint API");
+        panic!("new workspace save should use endpoint API");
     };
     assert!(matches!(
         &request.method,
-        crate::api::schema::Method::TabCreate(params)
-            if params.workspace_id.as_deref() == Some("ws_1")
+        crate::api::schema::Method::WorkspaceCreate(params)
+            if params.source_workspace_id.as_deref() == Some("ws_1")
                 && params.label.as_deref() == Some("logs")
     ));
     assert!(state.overlay.is_none());
+}
+
+#[test]
+fn single_tab_workspace_keeps_only_the_status_row() {
+    let mut projected = snapshot();
+    projected.tab_bar_right = vec![crate::protocol::ClientShellTabStatusSegment {
+        text: "host".into(),
+        accent: false,
+    }];
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(projected));
+    state.set_pane_surface(surface());
+    let frame = state.compose(80, 20).expect("single tab bar");
+    let top = frame.cells[..frame.width as usize]
+        .iter()
+        .map(|cell| cell.symbol.as_str())
+        .collect::<String>();
+    assert!(top.contains("host"));
+    assert!(!top.contains('+'));
+    assert!(state.hits.tabs.is_empty());
+    assert!(state.hits.new_tab.is_empty());
+    assert!(state.hits.tab_scroll_left.is_empty());
+    assert!(state.hits.tab_scroll_right.is_empty());
+}
+
+#[test]
+fn rename_tab_key_renames_the_workspace_when_it_has_one_tab() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(snapshot()));
+    let mut rename = ClientShellInput::default();
+    state.record_binding(
+        crate::input::KeybindMatch::Action(crate::input::KeybindAction::RenameTab),
+        &mut rename,
+    );
+    assert!(matches!(
+        state.overlay,
+        Some(ClientShellOverlay::Rename(ClientRenameOverlay {
+            target: ClientRenameTarget::Workspace { ref workspace_id },
+            ..
+        })) if workspace_id == "ws_1"
+    ));
 }
 
 #[test]

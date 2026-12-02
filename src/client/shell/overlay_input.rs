@@ -383,30 +383,6 @@ impl ClientShellState {
         }));
     }
 
-    pub(super) fn open_new_tab_overlay(&mut self) {
-        let Some(snapshot) = self.snapshot.as_deref() else {
-            return;
-        };
-        let Some(workspace_id) = snapshot.focused_workspace_id.clone() else {
-            return;
-        };
-        let default_name = (snapshot
-            .tabs
-            .iter()
-            .filter(|tab| tab.workspace_id == workspace_id)
-            .count()
-            + 1)
-        .to_string();
-        self.overlay = Some(ClientShellOverlay::Rename(ClientRenameOverlay {
-            title: "new tab",
-            input: TextEditor::new(&default_name, true),
-            target: ClientRenameTarget::NewTab {
-                workspace_id,
-                default_name,
-            },
-        }));
-    }
-
     pub(super) fn open_rename_tab_overlay(&mut self) {
         let Some(snapshot) = self.snapshot.as_deref() else {
             return;
@@ -970,19 +946,6 @@ impl ClientShellState {
                     },
                 )
             }),
-            ClientRenameTarget::NewTab {
-                workspace_id,
-                default_name,
-            } => Some(crate::api::schema::Method::TabCreate(
-                crate::api::schema::TabCreateParams {
-                    workspace_id: Some(workspace_id),
-                    cwd: None,
-                    focus: true,
-                    label: (!trimmed.is_empty() && trimmed != default_name)
-                        .then(|| trimmed.to_owned()),
-                    env: Default::default(),
-                },
-            )),
             ClientRenameTarget::Tab {
                 tab_id,
                 auto_name,

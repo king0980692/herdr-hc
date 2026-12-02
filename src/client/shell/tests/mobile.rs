@@ -220,7 +220,8 @@ fn mobile_header_and_switcher_render_released_sections_and_stable_targets() {
         .map(|cell| cell.symbol.as_str())
         .collect::<String>();
     assert!(header_text.contains("client-shell"));
-    assert!(header_text.contains("tab 1"));
+    // One tab is the workspace, so the header names it without a tab status.
+    assert!(!header_text.contains("tab "));
     assert!(header_text.contains("blocked"));
     assert!(header_text.contains("switch"));
     assert_eq!(state.hits.mobile_switch, Rect::new(34, 0, 10, 2));
@@ -257,14 +258,16 @@ fn mobile_header_and_switcher_render_released_sections_and_stable_targets() {
         "agents",
         "spaces",
         "+ new workspace",
-        "tabs",
-        "+ new tab",
         "menu",
         "settings",
         "detach",
     ] {
         assert!(switcher_text.contains(expected), "missing {expected}");
     }
+    assert!(
+        !switcher_text.lines().any(|line| line.trim() == "tabs"),
+        "a workspace holds one tab, so the switcher lists none"
+    );
     let workspace_hit = state
         .hits
         .mobile_targets
@@ -318,32 +321,15 @@ fn mobile_header_and_switcher_render_released_sections_and_stable_targets() {
 
     state.compose(44, 20).expect("restored mobile header");
     state.handle_raw_events(vec![click(state.hits.mobile_switch)]);
-    state.compose(44, 20).expect("tab switcher");
-    let tab_hit = state
-        .hits
-        .mobile_targets
-        .iter()
-        .find_map(|(rect, target)| {
-            matches!(
-                target,
-                ClientMobileTarget::Tab {
-                    endpoint_id,
-                    tab_id,
-                } if endpoint_id.is_local() && tab_id == "tab_1"
-            )
-            .then_some(*rect)
-        })
-        .expect("tab hit");
-    let focused = state.handle_raw_events(vec![click(tab_hit)]);
-    assert!(focused.actions.iter().any(|action| matches!(
-        action,
-        ClientShellAction::Endpoint { request, .. }
-            if matches!(
-                &request.method,
-                crate::api::schema::Method::TabFocus(params)
-                    if params.tab_id == "tab_1"
-            )
-    )));
+    state.compose(44, 20).expect("switcher without tab rows");
+    assert!(
+        !state
+            .hits
+            .mobile_targets
+            .iter()
+            .any(|(_, target)| matches!(target, ClientMobileTarget::Tab { .. })),
+        "a workspace holds one tab, so the switcher lists none"
+    );
 }
 
 #[test]
@@ -410,7 +396,6 @@ fn mobile_background_workspace_uses_its_own_active_tab_status() {
 fn mobile_switcher_create_and_menu_rows_reuse_client_actions() {
     let mut config = ClientShellConfig::from_config(&Config::default());
     config.prompt_new_workspace_name = true;
-    config.prompt_new_tab_name = true;
     let mut state = ClientShellState::new(config);
     state.set_snapshot(Box::new(snapshot()));
     state.set_pane_surface(surface());
@@ -423,28 +408,15 @@ fn mobile_switcher_create_and_menu_rows_reuse_client_actions() {
         })
     };
 
+    // A workspace holds one tab here, so the switcher offers no tab rows or
+    // new-tab action for it.
     state.mode = ClientShellMode::Navigate;
-    state.compose(44, 20).expect("mobile create switcher");
-    let new_tab = state
+    state.compose(44, 20).expect("mobile switcher without tabs");
+    assert!(state
         .hits
         .mobile_targets
         .iter()
-        .find_map(|(rect, target)| matches!(target, ClientMobileTarget::NewTab).then_some(*rect))
-        .expect("new tab hit");
-    state.handle_raw_events(vec![click(new_tab)]);
-    assert!(matches!(
-        state.overlay,
-        Some(ClientShellOverlay::Rename(ClientRenameOverlay {
-            target: ClientRenameTarget::NewTab { .. },
-            ..
-        }))
-    ));
-    state.handle_raw_events(vec![RawInputEvent::Key(crate::input::TerminalKey::new(
-        KeyCode::Esc,
-        KeyModifiers::empty(),
-    ))]);
-    assert!(state.overlay.is_none());
-    assert_eq!(state.mode, ClientShellMode::Terminal);
+        .all(|(_, target)| !matches!(target, ClientMobileTarget::Tab { .. })));
 
     state.mode = ClientShellMode::Navigate;
     state.compose(44, 20).expect("mobile workspace switcher");

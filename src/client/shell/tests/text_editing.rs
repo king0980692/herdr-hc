@@ -2,7 +2,11 @@ use super::*;
 use crate::input::{KeybindAction, KeybindMatch, TerminalKey, TextCommit};
 
 fn shell(field: usize) -> ClientShellState {
-    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    let mut config = Config::default();
+    // The new-tab key opens the workspace overlay when workspace naming is on,
+    // because a workspace holds one tab here.
+    config.ui.prompt_new_workspace_name = field == 2;
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&config));
     state.set_snapshot(Box::new(snapshot()));
     let mut frame = surface();
     frame.panes[0].scroll = Some(crate::protocol::PaneSurfaceScrollMetrics {
@@ -15,7 +19,12 @@ fn shell(field: usize) -> ClientShellState {
     match field {
         0 => state.open_new_workspace_overlay(),
         1 => state.open_rename_workspace_overlay(),
-        2 => state.open_new_tab_overlay(),
+        2 => {
+            state.record_binding(
+                KeybindMatch::Action(KeybindAction::NewTab),
+                &mut ClientShellInput::default(),
+            );
+        }
         3 => state.open_rename_tab_overlay(),
         4 => state.open_rename_pane_overlay(),
         5 => {

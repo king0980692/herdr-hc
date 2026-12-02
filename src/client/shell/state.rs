@@ -38,7 +38,6 @@ pub(crate) struct ClientShellConfig {
     pub(super) keybinds: LiveKeybindConfig,
     pub(super) local_keys: crate::config::KeysConfig,
     pub(super) keybinding_source: ClientShellKeybindingSource,
-    pub(super) prompt_new_tab_name: bool,
     pub(super) prompt_new_workspace_name: bool,
     pub(super) confirm_close: bool,
     pub(super) mouse_capture: bool,
@@ -72,7 +71,6 @@ pub(super) enum ClientMobileTarget {
         endpoint_id: ClientEndpointId,
         workspace_id: String,
     },
-    NewTab,
     Tab {
         endpoint_id: ClientEndpointId,
         tab_id: String,
@@ -314,10 +312,6 @@ pub(super) enum ClientRenameTarget {
     Workspace {
         workspace_id: String,
     },
-    NewTab {
-        workspace_id: String,
-        default_name: String,
-    },
     Tab {
         tab_id: String,
         auto_name: bool,
@@ -542,7 +536,7 @@ pub(super) enum ClientContextMenuAction {
     OpenWorktree,
     RemoveWorktree,
     ToggleGroup,
-    NewTab,
+    NewWorkspace,
     RenamePane,
     ClearPaneName,
     SwapWithFocusedPane,

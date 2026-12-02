@@ -119,7 +119,7 @@ pub(crate) fn keybind_help_groups(
             ],
         ),
         (
-            "workspaces / tabs",
+            "workspaces",
             vec![
                 entry(
                     binding_label(&keybinds.workspace_picker),
@@ -150,14 +150,6 @@ pub(crate) fn keybind_help_groups(
                 entry(binding_label(&keybinds.previous_agent), "previous agent"),
                 entry(binding_label(&keybinds.next_agent), "next agent"),
                 entry(indexed_label(&keybinds.focus_agent), "focus agent 1-9"),
-                entry(binding_label(&keybinds.new_tab), "new tab"),
-                entry(binding_label(&keybinds.rename_tab), "rename tab"),
-                entry(binding_label(&keybinds.previous_tab), "previous tab"),
-                entry(binding_label(&keybinds.next_tab), "next tab"),
-                entry(binding_label(&keybinds.move_tab_previous), "move tab left"),
-                entry(binding_label(&keybinds.move_tab_next), "move tab right"),
-                entry(indexed_label(&keybinds.switch_tab), "switch tab 1-9"),
-                entry(binding_label(&keybinds.close_tab), "close tab"),
             ],
         ),
         (
@@ -264,7 +256,10 @@ mod tests {
         vec![
             (
                 "workspaces / tabs",
-                vec![entry("w", "workspace navigation"), entry("c", "new tab")],
+                vec![
+                    entry("w", "workspace navigation"),
+                    entry("c", "new workspace"),
+                ],
             ),
             (
                 "panes",

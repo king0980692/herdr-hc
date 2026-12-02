@@ -21,6 +21,20 @@ pub(crate) fn render_tab_bar(
         .iter()
         .filter(|tab| Some(tab.workspace_id.as_str()) == snapshot.focused_workspace_id.as_deref())
         .collect::<Vec<_>>();
+    if tabs.len() <= 1 {
+        // A workspace holds one tab here, so there is nothing to switch
+        // between and no new-tab control: creating a tab creates a workspace.
+        // Only the right-hand status keeps the row.
+        *tab_scroll = 0;
+        *reveal_focused_tab = false;
+        hits.tabs.clear();
+        hits.tab_scroll_left = Rect::default();
+        hits.tab_scroll_right = Rect::default();
+        hits.new_tab = Rect::default();
+        let status = tab_bar_status_area(snapshot, area, false);
+        render_tab_bar_status(buffer, area, snapshot, palette, status);
+        return;
+    }
     let desired_widths = tabs
         .iter()
         .map(|tab| {
@@ -220,7 +234,13 @@ pub(crate) fn render_tab_bar(
             );
         }
     }
-    render_tab_bar_status(buffer, area, snapshot, palette);
+    render_tab_bar_status(
+        buffer,
+        area,
+        snapshot,
+        palette,
+        tab_bar_status_area(snapshot, area, true),
+    );
 }
 
 pub(crate) fn tab_bar_status_width(snapshot: &ClientShellSnapshot) -> u16 {
@@ -234,18 +254,29 @@ pub(crate) fn tab_bar_status_width(snapshot: &ClientShellSnapshot) -> u16 {
     )
 }
 
-fn tab_bar_status_area(snapshot: &ClientShellSnapshot, area: Rect) -> Option<Rect> {
+fn tab_bar_status_area(
+    snapshot: &ClientShellSnapshot,
+    area: Rect,
+    keep_strip: bool,
+) -> Option<Rect> {
     let width = tab_bar_status_width(snapshot);
     if width == 0 {
         return None;
     }
     let reserved = width.saturating_add(1);
-    (area.width.saturating_sub(reserved) >= MIN_TAB_STRIP_WIDTH)
-        .then(|| Rect::new(area.right().saturating_sub(width), area.y, width, 1))
+    let remaining = area.width.saturating_sub(reserved);
+    // Without a tab strip the status only has to fit; with one it must not
+    // swallow the strip.
+    let fits = if keep_strip {
+        remaining >= MIN_TAB_STRIP_WIDTH
+    } else {
+        area.width >= width
+    };
+    fits.then(|| Rect::new(area.right().saturating_sub(width), area.y, width, 1))
 }
 
 fn tab_bar_content_area(snapshot: &ClientShellSnapshot, area: Rect) -> Rect {
-    let reserved = tab_bar_status_area(snapshot, area)
+    let reserved = tab_bar_status_area(snapshot, area, true)
         .map(|status| status.width.saturating_add(1))
         .unwrap_or(0);
     Rect {
@@ -259,8 +290,9 @@ fn render_tab_bar_status(
     area: Rect,
     snapshot: &ClientShellSnapshot,
     palette: &Palette,
+    status: Option<Rect>,
 ) {
-    let Some(status) = tab_bar_status_area(snapshot, area) else {
+    let Some(status) = status else {
         return;
     };
     let separator_width = display_width(&snapshot.tab_bar_right_separator);

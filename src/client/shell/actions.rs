@@ -89,7 +89,12 @@ impl ClientShellState {
                     outcome.resize = true;
                     return;
                 }
-                if action == crate::input::KeybindAction::NewWorkspace {
+                // A workspace holds one tab here, so the new-tab key and the
+                // tab bar's new control both create a workspace.
+                if matches!(
+                    action,
+                    crate::input::KeybindAction::NewWorkspace | crate::input::KeybindAction::NewTab
+                ) {
                     if self.config.prompt_new_workspace_name {
                         self.open_new_workspace_overlay();
                     } else {
@@ -141,14 +146,12 @@ impl ClientShellState {
                     }
                     return;
                 }
-                if action == crate::input::KeybindAction::NewTab && self.config.prompt_new_tab_name
-                {
-                    self.open_new_tab_overlay();
-                    outcome.repaint = true;
-                    return;
-                }
                 if action == crate::input::KeybindAction::RenameTab {
-                    self.open_rename_tab_overlay();
+                    if self.focused_single_tab_workspace_id().is_some() {
+                        self.open_rename_workspace_overlay();
+                    } else {
+                        self.open_rename_tab_overlay();
+                    }
                     outcome.repaint = true;
                     return;
                 }
@@ -893,6 +896,20 @@ impl ClientShellState {
         (repaint, Vec::new())
     }
 
+    /// The workspace a tab rename really means when that workspace holds a
+    /// single tab: here a tab is the workspace, so the tab command has to act
+    /// on the workspace instead of a tab nobody can see.
+    fn focused_single_tab_workspace_id(&self) -> Option<String> {
+        let workspace_id = self.workspace_action_id()?;
+        let snapshot = self.snapshot.as_deref()?;
+        let tab_count = snapshot
+            .tabs
+            .iter()
+            .filter(|tab| tab.workspace_id == workspace_id)
+            .count();
+        (tab_count <= 1).then_some(workspace_id)
+    }
+
     pub(super) fn endpoint_method_for_action(
         &mut self,
         action: crate::input::KeybindAction,
@@ -900,7 +917,7 @@ impl ClientShellState {
         use crate::api::schema::{
             Method, PaneDirection, PaneFocusDirectionParams, PaneResizeParams, PaneSplitParams,
             PaneSwapParams, PaneTarget, PaneZoomMode, PaneZoomParams, SplitDirection,
-            TabCreateParams, TabMoveParams, TabTarget, WorkspaceTarget,
+            TabMoveParams, TabTarget, WorkspaceTarget,
         };
         use crate::input::KeybindAction;
 
@@ -1051,15 +1068,6 @@ impl ClientShellState {
                 Some(Method::TabMove(TabMoveParams {
                     tab_id: focused_tab,
                     insert_index,
-                }))
-            }
-            KeybindAction::NewTab if !self.config.prompt_new_tab_name => {
-                Some(Method::TabCreate(TabCreateParams {
-                    workspace_id: Some(focused_workspace),
-                    cwd: None,
-                    focus: true,
-                    label: None,
-                    env: Default::default(),
                 }))
             }
             KeybindAction::FocusPaneLeft

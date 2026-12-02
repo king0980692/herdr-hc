@@ -1165,8 +1165,14 @@ fn tab_drag_clears_its_drop_target_after_leaving_the_tab_row() {
 
 #[test]
 fn tab_wheel_switches_tabs_without_changing_overflow_scroll() {
+    let mut projected = snapshot();
+    let mut second = projected.tabs[0].clone();
+    second.tab_id = "tab_2".into();
+    second.number = 2;
+    second.focused = false;
+    projected.tabs.push(second);
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
-    state.set_snapshot(Box::new(snapshot()));
+    state.set_snapshot(Box::new(projected));
     state.set_pane_surface(surface());
     state.compose(106, 20).expect("tab bar");
     let tab = state.hits.tabs[0].0;
@@ -1183,7 +1189,7 @@ fn tab_wheel_switches_tabs_without_changing_overflow_scroll() {
         [ClientShellAction::Endpoint { request, .. }]
             if matches!(
                 &request.method,
-                crate::api::schema::Method::TabFocus(target) if target.tab_id == "tab_1"
+                crate::api::schema::Method::TabFocus(target) if target.tab_id == "tab_2"
             )
     ));
     assert_eq!(state.tab_scroll, 0);
@@ -1193,8 +1199,14 @@ fn tab_wheel_switches_tabs_without_changing_overflow_scroll() {
 
 #[test]
 fn context_menu_keyboard_and_outside_click_are_client_owned() {
+    let mut projected = snapshot();
+    let mut second = projected.tabs[0].clone();
+    second.tab_id = "tab_2".into();
+    second.number = 2;
+    second.focused = false;
+    projected.tabs.push(second);
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
-    state.set_snapshot(Box::new(snapshot()));
+    state.set_snapshot(Box::new(projected));
     state.set_pane_surface(surface());
     state.compose(106, 20).expect("composed frame");
     let tab = state.hits.tabs[0].0;

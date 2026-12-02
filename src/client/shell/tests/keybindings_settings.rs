@@ -66,7 +66,6 @@ fn plus_commands_survive_snapshots_and_reload_for_both_keybinding_sources() {
 fn shell_new_controls_use_the_same_client_action_routes_as_keybinds() {
     let mut config = Config::default();
     config.ui.prompt_new_workspace_name = false;
-    config.ui.prompt_new_tab_name = true;
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&config));
     state.set_snapshot(Box::new(snapshot()));
     state.set_pane_surface(surface());
@@ -88,22 +87,10 @@ fn shell_new_controls_use_the_same_client_action_routes_as_keybinds() {
         crate::api::schema::Method::WorkspaceCreate(_)
     ));
 
-    let new_tab = state.hits.new_tab;
-    let open_new_tab =
-        state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: new_tab.x + 1,
-            row: new_tab.y,
-            modifiers: KeyModifiers::empty(),
-        })]);
-    assert!(open_new_tab.actions.is_empty());
-    assert!(matches!(
-        state.overlay,
-        Some(ClientShellOverlay::Rename(ClientRenameOverlay {
-            target: ClientRenameTarget::NewTab { .. },
-            ..
-        }))
-    ));
+    // A workspace holds one tab, so the tab bar exposes no new-tab control and
+    // no tab rows to click.
+    assert!(state.hits.new_tab.is_empty());
+    assert!(state.hits.tabs.is_empty());
 }
 
 #[test]
@@ -393,8 +380,7 @@ detach = "prefix+x"
 
 #[test]
 fn prefix_endpoint_action_uses_public_api_with_stable_ids() {
-    let mut config = Config::default();
-    config.ui.prompt_new_tab_name = false;
+    let config = Config::default();
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&config));
     state.set_snapshot(Box::new(snapshot()));
 
@@ -408,11 +394,11 @@ fn prefix_endpoint_action_uses_public_api_with_stable_ids() {
     };
     assert_eq!(boot_id, "boot-1");
     match &request.method {
-        crate::api::schema::Method::TabCreate(params) => {
-            assert_eq!(params.workspace_id.as_deref(), Some("ws_1"));
+        crate::api::schema::Method::WorkspaceCreate(params) => {
+            assert_eq!(params.source_workspace_id.as_deref(), Some("ws_1"));
             assert!(params.focus);
         }
-        other => panic!("expected tab.create, got {other:?}"),
+        other => panic!("expected workspace.create, got {other:?}"),
     }
     assert!(state.pending_requests.contains_key(&request.id));
 }
