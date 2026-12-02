@@ -205,7 +205,7 @@ A tab is another terminal layout inside a workspace. Without `--workspace`, `tab
 
 With `ui.confirm_close` enabled, the TUI asks for confirmation before closing a workspace's last tab or its only pane from a keybinding or the tab/pane menu. Ordinary pane closes and CLI/API closes remain immediate.
 
-Workspace and tab creation, and pane splitting, leave focus unchanged by default. `--focus` selects the new layout; `--no-focus` states the default explicitly. Without `--cwd`, new terminals follow the configured `terminal.new_cwd` policy, which follows the source pane or workspace by default. Each `--env KEY=VALUE` adds or replaces that variable in the new root shell.
+Workspace and tab creation, and pane splitting, leave focus unchanged by default. `--focus` selects the new layout; `--no-focus` states the default explicitly. Without `--cwd`, new panes and tabs follow the configured `terminal.new_cwd` policy, which follows the source pane by default; a new workspace starts in the home of the machine that runs it. A workspace without `--label` keeps a random adjective-noun name. Each `--env KEY=VALUE` adds or replaces that variable in the new root shell.
 
 ## Panes
 

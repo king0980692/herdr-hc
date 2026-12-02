@@ -86,14 +86,16 @@ shell_mode = "auto"
 
 `shell_mode = "auto"` 会在 macOS 上启动登录 shell，让 `/usr/libexec/path_helper` 等仅登录时生效的 PATH 设置和 Homebrew shell 初始化在新窗格中运行。在其他平台上，它会保持现有的非登录 shell 行为。使用 `"login"` 强制以登录 shell 启动，或使用 `"non_login"` 禁用登录 shell。命令窗格、分离式自定义命令按键绑定和显式 argv 启动仍使用现有的命令执行路径。
 
-设置新窗格、标签页和工作区的工作目录策略：
+设置新窗格和标签页的工作目录策略：
 
 ```toml
 [terminal]
 new_cwd = "follow"
 ```
 
-`new_cwd = "follow"` 保持默认行为，并继承来源窗格或工作区。没有来源工作区时，Herdr 从 `$HOME` 启动。使用 `"home"` 可始终从 `$HOME` 启动，使用 `"current"` 可采用 Herdr 的进程目录，也可以指定 `"~/Projects"` 这样的固定路径。CLI 或 socket API 显式提供的 `--cwd` 值仍然优先。
+`new_cwd = "follow"` 保持默认行为，并继承来源窗格。没有来源窗格或工作区时，Herdr 从 `$HOME` 启动。使用 `"home"` 可始终从 `$HOME` 启动，使用 `"current"` 可采用 Herdr 的进程目录，也可以指定 `"~/Projects"` 这样的固定路径。CLI 或 socket API 显式提供的 `--cwd` 值仍然优先。
+
+新工作区的创建方式不同：未指定 `--cwd` 的 `workspace create` 从运行它的机器的主目录启动，未指定 `--label` 的工作区会保留一个随机的形容词+名词名称，例如 `calm-otter`。
 
 ## Worktree
 

@@ -4431,6 +4431,7 @@
         "WorkspaceCreateParams": {
           "properties": {
             "cwd": {
+              "description": "Folder to start in. Default: the home of the machine that runs it.",
               "type": [
                 "string",
                 "null"
@@ -4447,13 +4448,14 @@
               "type": "boolean"
             },
             "label": {
+              "description": "Name to keep. Default: a random adjective-noun name, such as calm-otter.",
               "type": [
                 "string",
                 "null"
               ]
             },
             "source_workspace_id": {
-              "description": "Workspace whose focused pane supplies the `follow` cwd policy.",
+              "description": "A workspace that must exist. The new one starts in the machine's home, not there.",
               "type": [
                 "string",
                 "null"

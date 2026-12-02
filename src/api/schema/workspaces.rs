@@ -9,9 +9,10 @@ use crate::cli::workspace_bindings as bindings;
 cli_params! {
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
     pub struct WorkspaceCreateParams => WorkspaceCreateProjection {
-        /// Workspace whose focused pane supplies the `follow` cwd policy.
+        /// A workspace that must exist. The new one starts in the machine's home, not there.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub source_workspace_id: Option<String> => Field::new(None::<String>),
+        /// Folder to start in. Default: the home of the machine that runs it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub cwd: Option<String> => Field::new(None)
             .input(bindings::optional_text("cwd", "PATH").path().order(0)),
@@ -19,6 +20,7 @@ cli_params! {
         pub focus: bool => Field::new(false)
             .input(bindings::boolean("focus", true).order(3))
             .input(bindings::boolean("no-focus", false).order(4)),
+        /// Name to keep. Default: a random adjective-noun name, such as calm-otter.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub label: Option<String> => Field::new(None)
             .input(bindings::optional_text("label", "TEXT").order(1)),

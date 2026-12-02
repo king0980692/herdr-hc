@@ -1449,17 +1449,27 @@ fn named_workspace_overlay_targets_projected_source_workspace() {
         crate::input::KeybindMatch::Action(crate::input::KeybindAction::NewWorkspace),
         &mut open,
     );
-    assert!(matches!(
-        state.overlay.as_ref(),
+    let suggested = match state.overlay.as_ref() {
         Some(ClientShellOverlay::Rename(ClientRenameOverlay {
-            input: value,
-            target: ClientRenameTarget::NewWorkspace {
-                source_workspace_id,
-                ..
-            },
+            input,
+            target:
+                ClientRenameTarget::NewWorkspace {
+                    source_workspace_id,
+                    ..
+                },
             ..
-        })) if value.as_str() == "repo" && source_workspace_id.as_deref() == Some("ws_1")
-    ));
+        })) => {
+            assert_eq!(source_workspace_id.as_deref(), Some("ws_1"));
+            input.as_str().to_owned()
+        }
+        other => panic!("new workspace overlay: {other:?}"),
+    };
+    assert!(
+        suggested
+            .split_once('-')
+            .is_some_and(|(adjective, noun)| !adjective.is_empty() && !noun.is_empty()),
+        "suggested name {suggested:?} is not adjective-noun"
+    );
     let create = state.handle_input_bytes(b"\r");
     let [ClientShellAction::Endpoint { request, .. }] = &create.actions[..] else {
         panic!("named workspace should use endpoint API");
@@ -1469,7 +1479,7 @@ fn named_workspace_overlay_targets_projected_source_workspace() {
         crate::api::schema::Method::WorkspaceCreate(params)
             if params.source_workspace_id.as_deref() == Some("ws_1")
                 && params.cwd.as_deref() == Some("/repo")
-                && params.label.is_none()
+                && params.label.as_deref() == Some(suggested.as_str())
     ));
 }
 

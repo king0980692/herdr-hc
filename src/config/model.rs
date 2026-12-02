@@ -258,7 +258,7 @@ pub struct TerminalConfig {
     pub default_shell: String,
     /// Startup mode for new interactive pane shells.
     pub shell_mode: ShellModeConfig,
-    /// CWD policy for new interactive panes, tabs, and workspaces.
+    /// CWD policy for new interactive panes and tabs. Default: follow.
     pub new_cwd: NewTerminalCwdConfig,
     /// Render Kitty graphics in compatible outer terminals. Default: true.
     pub kitty_graphics: Option<bool>,

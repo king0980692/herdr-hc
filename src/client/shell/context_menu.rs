@@ -319,11 +319,7 @@ impl ClientShellState {
                         .find(|candidate| candidate.workspace_id == workspace_id)
                         .map(|workspace| workspace.new_workspace_cwd.clone())
                 });
-                let suggested_name = cwd
-                    .as_deref()
-                    .map(std::path::Path::new)
-                    .map(crate::workspace::derive_label_from_cwd)
-                    .unwrap_or_else(|| "workspace".to_owned());
+                let suggested_name = crate::random_name::workspace_name();
                 if self.config.prompt_new_workspace_name {
                     self.overlay = Some(ClientShellOverlay::Rename(ClientRenameOverlay {
                         title: "new workspace",
@@ -331,7 +327,6 @@ impl ClientShellState {
                         target: ClientRenameTarget::NewWorkspace {
                             source_workspace_id: Some(workspace_id),
                             cwd,
-                            suggested_name,
                         },
                     }));
                 } else {

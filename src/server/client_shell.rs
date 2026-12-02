@@ -59,8 +59,7 @@ pub(super) fn snapshot_with_completions(
         .workspaces
         .into_iter()
         .zip(&app.state.workspaces)
-        .enumerate()
-        .map(|(workspace_index, (workspace, state))| {
+        .map(|(workspace, state)| {
             let mut tokens = workspace.tokens.into_iter().collect::<Vec<_>>();
             tokens.sort_by(|left, right| left.0.cmp(&right.0));
             let workspace_id = workspace.workspace_id;
@@ -68,19 +67,11 @@ pub(super) fn snapshot_with_completions(
                 .and_then(|location| location.active_tab_ids.get(&workspace_id))
                 .cloned()
                 .unwrap_or(workspace.active_tab_id);
-            let active_tab_index =
-                app.parse_tab_id(&active_tab_id)
-                    .and_then(|(tab_workspace_index, tab_index)| {
-                        (tab_workspace_index == workspace_index).then_some(tab_index)
-                    });
             protocol::ClientShellWorkspace {
                 focused: focused_workspace_id.as_deref() == Some(workspace_id.as_str()),
                 workspace_id,
                 active_tab_id,
-                new_workspace_cwd: app
-                    .resolved_new_workspace_cwd_from_tab(workspace_index, active_tab_index)
-                    .display()
-                    .to_string(),
+                new_workspace_cwd: app.new_workspace_home_cwd().display().to_string(),
                 number: workspace.number,
                 label: workspace.label,
                 custom_label: state.custom_name.is_some(),

@@ -433,7 +433,7 @@
           "key": "terminal.new_cwd",
           "type": "enum",
           "default": "\"follow\"",
-          "description": "CWD policy for new interactive panes, tabs, and workspaces.",
+          "description": "CWD policy for new interactive panes and tabs.",
           "values": [
             "follow",
             "home",

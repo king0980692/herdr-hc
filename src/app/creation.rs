@@ -46,13 +46,6 @@ pub(super) fn launch_cwd_for_terminal(
 }
 
 impl App {
-    pub(super) fn seed_cwd_from_workspace(&self, ws_idx: usize) -> Option<PathBuf> {
-        self.state
-            .workspaces
-            .get(ws_idx)?
-            .resolved_identity_cwd_from(&self.state.terminals, &self.terminal_runtimes)
-    }
-
     pub(super) fn launch_cwd_for_pane_in_workspace(
         &self,
         ws_idx: usize,
@@ -85,41 +78,14 @@ impl App {
         resolve_new_terminal_cwd(&self.state.new_terminal_cwd, follow_cwd)
     }
 
-    pub(crate) fn resolved_new_workspace_cwd_from(&self, ws_idx: usize) -> PathBuf {
-        let tab_idx = self
-            .state
-            .workspaces
-            .get(ws_idx)
-            .map(crate::workspace::Workspace::active_tab_index);
-        self.resolved_new_workspace_cwd_from_tab(ws_idx, tab_idx)
-    }
-
-    pub(crate) fn resolved_new_workspace_cwd_from_tab(
-        &self,
-        ws_idx: usize,
-        tab_idx: Option<usize>,
-    ) -> PathBuf {
-        let follow_cwd = tab_idx
-            .and_then(|tab_idx| self.state.workspaces.get(ws_idx)?.tabs.get(tab_idx))
-            .map(|tab| tab.layout.focused())
-            .and_then(|pane_id| self.launch_cwd_for_pane_in_workspace(ws_idx, pane_id))
-            .or_else(|| self.seed_cwd_from_workspace(ws_idx));
-        self.resolve_new_terminal_cwd(follow_cwd)
-    }
-
-    pub(super) fn workspace_creation_source(&self) -> Option<usize> {
-        if self.state.mode == Mode::Navigate
-            && self.state.workspaces.get(self.state.selected).is_some()
-        {
-            return Some(self.state.selected);
+    pub(crate) fn new_workspace_home_cwd(&self) -> PathBuf {
+        if self.terminal_factory.is_saved_source() {
+            return PathBuf::new();
         }
-
-        self.state.active.or_else(|| {
-            self.state
-                .workspaces
-                .get(self.state.selected)
-                .map(|_| self.state.selected)
-        })
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| PathBuf::from("/"))
     }
 
     pub(crate) fn create_workspace_with_options(

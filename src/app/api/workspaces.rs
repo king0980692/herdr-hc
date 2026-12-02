@@ -41,37 +41,38 @@ impl App {
         id: String,
         params: WorkspaceCreateParams,
     ) -> String {
-        let source_workspace_index = if params.cwd.is_some() {
-            None
-        } else {
-            match params.source_workspace_id.as_deref() {
-                Some(workspace_id) => match self
+        // A named source workspace still has to exist, but it no longer
+        // decides where the new one starts.
+        let requested_cwd = params.cwd.as_deref().filter(|cwd| !cwd.trim().is_empty());
+        if requested_cwd.is_none() {
+            if let Some(workspace_id) = params.source_workspace_id.as_deref() {
+                if self
                     .parse_workspace_id(workspace_id)
                     .filter(|index| self.state.workspaces.get(*index).is_some())
+                    .is_none()
                 {
-                    Some(index) => Some(index),
-                    None => return workspace_not_found(id, workspace_id),
-                },
-                None => self.workspace_creation_source(),
+                    return workspace_not_found(id, workspace_id);
+                }
             }
-        };
-        let cwd = params.cwd.map(PathBuf::from).unwrap_or_else(|| {
-            source_workspace_index.map_or_else(
-                || self.resolve_new_terminal_cwd(None),
-                |index| self.resolved_new_workspace_cwd_from(index),
-            )
-        });
+        }
+        // A new workspace starts in the home of the machine that owns it.
+        let cwd = requested_cwd
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.new_workspace_home_cwd());
+        let requested_label = params.label.filter(|label| !label.trim().is_empty());
         let extra_env = match super::env::normalize_launch_env(params.env) {
             Ok(env) => env,
             Err((code, message)) => return encode_error(id, &code, message),
         };
         match self.create_workspace_with_launch_env(cwd, params.focus, extra_env) {
             Ok(index) => {
-                if let Some(label) = params.label {
-                    if let Some(workspace) = self.state.workspaces.get_mut(index) {
-                        workspace.set_custom_name(label);
-                        crate::logging::workspace_renamed(&workspace.id);
-                    }
+                // Every workspace keeps a name, even without one from the
+                // caller: a folder-derived name would repeat across workspaces
+                // that all start at home.
+                let label = requested_label.unwrap_or_else(|| self.random_workspace_name());
+                if let Some(workspace) = self.state.workspaces.get_mut(index) {
+                    workspace.set_custom_name(label);
+                    crate::logging::workspace_renamed(&workspace.id);
                 }
                 self.emit_workspace_open_events(index);
                 encode_success(
@@ -82,6 +83,27 @@ impl App {
             }
             Err(err) => encode_error(id, "workspace_create_failed", err.to_string()),
         }
+    }
+
+    /// An `adjective-noun` name this machine's workspaces do not already use.
+    fn random_workspace_name(&self) -> String {
+        let base = crate::random_name::workspace_name();
+        let taken = |candidate: &str| {
+            self.state
+                .workspaces
+                .iter()
+                .any(|workspace| match &workspace.custom_name {
+                    Some(name) => name == candidate,
+                    None => workspace.cached_auto_label == candidate,
+                })
+        };
+        if !taken(&base) {
+            return base;
+        }
+        (2..)
+            .map(|count| format!("{base}-{count}"))
+            .find(|candidate| !taken(candidate))
+            .expect("an unused suffix exists")
     }
 
     pub(super) fn handle_workspace_focus(&mut self, id: String, target: WorkspaceTarget) -> String {
@@ -389,11 +411,11 @@ mod tests {
         workspace::Workspace,
     };
 
-    // `new_cwd = follow` must anchor on the focused pane for every creation
-    // surface. Splits and tabs already do; a new workspace must follow the
-    // focused pane too, not the source workspace's first-tab root pane.
+    // A new workspace starts in the home of the machine that owns it, so the
+    // folder of whichever pane happened to be focused never decides it, and
+    // it keeps a random name because home-derived names would all read alike.
     #[tokio::test]
-    async fn workspace_create_follows_focused_pane_cwd_not_first_tab_root() {
+    async fn workspace_create_starts_in_home_with_a_random_name() {
         use super::super::test_support::{exiting_test_command, shutdown_test_runtimes};
         use crate::config::ShellModeConfig;
 
@@ -411,24 +433,11 @@ mod tests {
         app.state.active = Some(0);
         app.state.selected = 0;
         app.state.ensure_test_terminals();
-
-        // Second tab becomes the focused pane, away from tab 1's root pane.
-        let response = app.handle_tab_create(
-            "tab".into(),
-            crate::api::schema::TabCreateParams {
-                workspace_id: None,
-                cwd: None,
-                focus: true,
-                label: None,
-                env: Default::default(),
-            },
-        );
-        let _: SuccessResponse = serde_json::from_str(&response).unwrap();
-        // Drop runtimes so cwd resolution deterministically uses cached state.
         shutdown_test_runtimes(&mut app);
 
+        // A focused pane somewhere else must not pull the new workspace there.
         let focused_cwd = std::env::temp_dir().join(format!(
-            "herdr-ws-follow-{}-{}",
+            "herdr-ws-home-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -439,7 +448,6 @@ mod tests {
         let ws = &app.state.workspaces[0];
         let root_cwd = ws.identity_cwd.clone();
         let focused_pane = ws.focused_pane_id().unwrap();
-        assert_ne!(focused_pane, ws.tabs[0].root_pane);
         let terminal_id = ws.terminal_id(focused_pane).cloned().unwrap();
         app.state.terminals.get_mut(&terminal_id).unwrap().cwd = focused_cwd.clone();
 
@@ -459,21 +467,38 @@ mod tests {
             success.result,
             ResponseResult::WorkspaceCreated { .. }
         ));
-        let created_cwd = &app.state.workspaces[1].identity_cwd;
+        let created = &app.state.workspaces[1];
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().unwrap());
         assert_eq!(
-            crate::worktree::canonical_or_original(created_cwd),
+            crate::worktree::canonical_or_original(&created.identity_cwd),
+            crate::worktree::canonical_or_original(&home)
+        );
+        assert_ne!(
+            crate::worktree::canonical_or_original(&created.identity_cwd),
             crate::worktree::canonical_or_original(&focused_cwd)
         );
         assert_ne!(
-            crate::worktree::canonical_or_original(created_cwd),
+            crate::worktree::canonical_or_original(&created.identity_cwd),
             crate::worktree::canonical_or_original(&root_cwd)
+        );
+        let label = created.custom_name.as_deref().expect("random name");
+        let (adjective, noun) = label.split_once('-').expect("adjective-noun");
+        assert!(
+            !adjective.is_empty()
+                && !noun.is_empty()
+                && label
+                    .chars()
+                    .all(|character| character.is_ascii_lowercase() || character == '-'),
+            "{label}"
         );
         shutdown_test_runtimes(&mut app);
         let _ = std::fs::remove_dir_all(&focused_cwd);
     }
 
     #[tokio::test]
-    async fn workspace_create_uses_explicit_source_workspace() {
+    async fn workspace_create_keeps_an_explicit_cwd_and_name() {
         use super::super::test_support::{exiting_test_command, shutdown_test_runtimes};
         use crate::config::ShellModeConfig;
 
@@ -514,14 +539,18 @@ mod tests {
                 env: Default::default(),
             },
         );
+        // The source workspace is checked, but it does not decide the folder.
         let success: SuccessResponse = serde_json::from_str(&response).unwrap();
         assert!(matches!(
             success.result,
             ResponseResult::WorkspaceCreated { .. }
         ));
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().unwrap());
         assert_eq!(
             crate::worktree::canonical_or_original(&app.state.workspaces[2].identity_cwd),
-            crate::worktree::canonical_or_original(&source_cwd)
+            crate::worktree::canonical_or_original(&home)
         );
 
         let invalid = app.handle_workspace_create(
@@ -543,7 +572,7 @@ mod tests {
                 source_workspace_id: Some("w_999".into()),
                 cwd: Some(source_cwd.display().to_string()),
                 focus: false,
-                label: None,
+                label: Some("named by the caller".into()),
                 env: Default::default(),
             },
         );
@@ -555,6 +584,10 @@ mod tests {
         assert_eq!(
             crate::worktree::canonical_or_original(&app.state.workspaces[3].identity_cwd),
             crate::worktree::canonical_or_original(&source_cwd)
+        );
+        assert_eq!(
+            app.state.workspaces[3].custom_name.as_deref(),
+            Some("named by the caller")
         );
         shutdown_test_runtimes(&mut app);
         let _ = std::fs::remove_dir_all(&source_cwd);
