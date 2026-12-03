@@ -188,6 +188,17 @@ You need **hc** on every machine you want to use (see [herdr-core](https://githu
 
 **Updating:** replace the binary and restart herdr-native. Your programs keep running in hc throughout; the other machines pick up the new release the next time you connect.
 
+On Linux and macOS, `scripts/update.sh` does that in one step: it finds the newest `herdr-hc-*` release, verifies it against `SHA256SUMS`, replaces both the viewer and the helper, and restarts the servers. Install it once as `herdr-update`:
+
+```bash
+mkdir -p ~/.local/bin
+curl -fsSL -o ~/.local/bin/herdr-update \
+  https://raw.githubusercontent.com/king0980692/herdr-native/fix/linux-hc-process-facts/scripts/update.sh
+chmod +x ~/.local/bin/herdr-update
+```
+
+Then `herdr-update` (add `--tag TAG` for a specific release, `--dry-run` to only check, `--no-restart` to install without restarting).
+
 herdr-native keeps its state apart from an installed upstream herdr (`~/.config/herdr-native/` instead of `~/.config/herdr/`), so the two can live side by side.
 
 ## using it
