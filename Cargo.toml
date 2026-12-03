@@ -36,7 +36,7 @@ default-members = [".", "crates/ghostty-vt"]
 
 [dependencies]
 # The files dock's sidebar (herdr-native only, `files-dock`).
-herdr-sidebar = { git = "https://github.com/king0980692/herdr-sidebar", rev = "d4f496d620f488c562848b5242ea441dd7061160", optional = true }
+herdr-sidebar = { git = "https://github.com/king0980692/herdr-sidebar", rev = "60742a3c2aff390c5fb2add898f5e7484f0d0f0e", optional = true }
 ghostty-vt = { path = "crates/ghostty-vt" }
 base64 = "0.22.1"
 bincode = { version = "2", features = ["serde"] }
