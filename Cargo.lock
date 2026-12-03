@@ -949,7 +949,7 @@ dependencies = [
 [[package]]
 name = "herdr-sidebar"
 version = "0.16.5"
-source = "git+https://github.com/king0980692/herdr-sidebar?rev=60742a3c2aff390c5fb2add898f5e7484f0d0f0e#60742a3c2aff390c5fb2add898f5e7484f0d0f0e"
+source = "git+https://github.com/king0980692/herdr-sidebar?rev=95b128f9779964fb07884991687094dab70e8cf0#95b128f9779964fb07884991687094dab70e8cf0"
 dependencies = [
  "base64",
  "crossterm",
