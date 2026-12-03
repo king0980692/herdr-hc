@@ -62,7 +62,17 @@ pub(crate) struct SessionTerminalLife {
 }
 
 impl SessionTerminalLife {
-    fn exited(&mut self, now: Instant) {
+    /// The session terminal ended. `deliberate`: something outside it stopped
+    /// it (an update replacing the binary, a machine restart, an explicit
+    /// stop). Those are not the program failing to run, so they never count
+    /// toward the crash limit and start again soon.
+    fn exited(&mut self, now: Instant, deliberate: bool) {
+        if deliberate {
+            self.exits.clear();
+            self.failed = false;
+            self.restart_at = Some(now + Duration::from_secs(1));
+            return;
+        }
         self.exits.push_back(now);
         while self
             .exits
@@ -203,7 +213,7 @@ impl App {
         let runtime = match spawned {
             Ok(runtime) => runtime,
             Err(error) => {
-                self.session_terminal_life.exited(now);
+                self.session_terminal_life.exited(now, false);
                 return Err(error);
             }
         };
@@ -270,17 +280,30 @@ impl App {
     }
 
     /// Its program exited (or its hc terminal finished): gone until it may
-    /// start again.
-    pub(crate) fn handle_session_terminal_exit(&mut self, now: Instant) {
+    /// start again. `deliberate`: ended from outside, not by failing.
+    pub(crate) fn handle_session_terminal_exit(&mut self, now: Instant, deliberate: bool) {
         let Some(session) = self.state.session_terminal.take() else {
             return;
         };
         self.state.terminals.remove(&session.terminal_id);
         self.shutdown_terminal_runtime(session.terminal_id);
-        self.session_terminal_life.exited(now);
+        self.session_terminal_life.exited(now, deliberate);
         self.render_dirty.request_generic();
         self.render_notify.notify_one();
     }
+}
+
+/// Whether hc says a terminal was stopped from outside rather than exiting by
+/// itself: our own kill, a restart, a lost holder, or a SIGTERM (an update
+/// replacing the binary on that machine).
+pub(crate) fn hc_end_was_deliberate(facts: &serde_json::Map<String, serde_json::Value>) -> bool {
+    if matches!(
+        facts.get("reason").and_then(serde_json::Value::as_str),
+        Some("killed" | "stopped_by_restart" | "server_stop" | "host_shutdown" | "holder_lost")
+    ) {
+        return true;
+    }
+    facts.get("signal").and_then(serde_json::Value::as_i64) == Some(15)
 }
 
 #[cfg(test)]
@@ -364,13 +387,13 @@ mod tests {
         let start = Instant::now();
         let mut life = SessionTerminalLife::default();
         assert!(life.may_start(start));
-        life.exited(start);
+        life.exited(start, false);
         assert!(!life.may_start(start));
         assert!(life.may_start(start + Duration::from_secs(1)));
-        life.exited(start + Duration::from_secs(1));
+        life.exited(start + Duration::from_secs(1), false);
         assert!(!life.may_start(start + Duration::from_secs(2)));
         assert!(life.may_start(start + Duration::from_secs(3)));
-        life.exited(start + Duration::from_secs(3));
+        life.exited(start + Duration::from_secs(3), false);
         assert!(life.failed);
         assert!(!life.may_start(start + Duration::from_secs(600)));
         life.retry();
@@ -379,8 +402,65 @@ mod tests {
         // Exits a minute apart never add up to a failure.
         let mut slow = SessionTerminalLife::default();
         for minute in 0..5 {
-            slow.exited(start + Duration::from_secs(61 * minute));
+            slow.exited(start + Duration::from_secs(61 * minute), false);
         }
         assert!(!slow.failed);
+    }
+
+    #[test]
+    fn an_end_from_outside_restarts_soon_and_never_latches_failure() {
+        let start = Instant::now();
+        let mut life = SessionTerminalLife::default();
+        for second in 0..5 {
+            life.exited(start + Duration::from_secs(second), true);
+            assert!(!life.failed);
+            assert!(!life.may_start(start + Duration::from_secs(second)));
+            assert!(life.may_start(start + Duration::from_secs(second + 1)));
+        }
+
+        // An update ending a terminal that had already failed clears it.
+        let mut failed = SessionTerminalLife::default();
+        for second in 0..3 {
+            failed.exited(start + Duration::from_secs(second), false);
+        }
+        assert!(failed.failed);
+        failed.exited(start + Duration::from_secs(4), true);
+        assert!(!failed.failed);
+        assert!(failed.may_start(start + Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn only_external_stops_are_deliberate() {
+        let facts = |reason: &str, signal: Option<i64>| {
+            serde_json::json!({"reason": reason, "signal": signal})
+                .as_object()
+                .expect("facts object")
+                .clone()
+        };
+        for (reason, signal) in [
+            ("killed", None),
+            ("stopped_by_restart", None),
+            ("server_stop", None),
+            ("host_shutdown", None),
+            ("holder_lost", None),
+            ("exited", Some(15)),
+            ("signaled", Some(15)),
+        ] {
+            assert!(
+                hc_end_was_deliberate(&facts(reason, signal)),
+                "{reason} {signal:?} should be deliberate"
+            );
+        }
+        for (reason, signal) in [
+            ("exited", None),
+            ("signaled", Some(6)),
+            ("signaled", Some(11)),
+            ("exited", Some(1)),
+        ] {
+            assert!(
+                !hc_end_was_deliberate(&facts(reason, signal)),
+                "{reason} {signal:?} is a real end"
+            );
+        }
     }
 }

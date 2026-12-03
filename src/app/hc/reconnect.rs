@@ -359,9 +359,10 @@ impl App {
                     });
                     drop(self.terminal_runtimes.insert(id.clone(), runtime));
                     // The files dock ended while away: a new one starts in
-                    // its place when it may.
+                    // its place when it may. Nothing watched it die, so it is
+                    // not a crash loop.
                     if finished && self.is_session_terminal(&id) {
-                        self.handle_session_terminal_exit(Instant::now());
+                        self.handle_session_terminal_exit(Instant::now(), true);
                         changed = true;
                         continue;
                     }
@@ -394,7 +395,7 @@ impl App {
                             || error.to_string().contains("\"not_found\""))
                     {
                         self.hc_recovery.pending.remove(&recovered.id);
-                        self.handle_session_terminal_exit(Instant::now());
+                        self.handle_session_terminal_exit(Instant::now(), true);
                         changed = true;
                         continue;
                     }

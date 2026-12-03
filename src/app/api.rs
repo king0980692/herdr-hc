@@ -355,9 +355,21 @@ impl App {
         }
 
         let mut worktree_restore_updates = Vec::new();
-        if let AppEvent::PaneDied { pane_id, .. } = &ev {
+        if let AppEvent::PaneDied {
+            pane_id,
+            exit_reason,
+        } = &ev
+        {
             if self.is_session_terminal_pane(*pane_id) {
-                self.handle_session_terminal_exit(std::time::Instant::now());
+                // A handoff or an interrupt ended it from outside; a real exit
+                // is the program failing to stay up.
+                #[cfg(unix)]
+                let handoff = matches!(exit_reason, crate::platform::ChildExitReason::Handoff);
+                #[cfg(not(unix))]
+                let handoff = false;
+                let deliberate =
+                    handoff || matches!(exit_reason, crate::platform::ChildExitReason::Interrupted);
+                self.handle_session_terminal_exit(std::time::Instant::now(), deliberate);
                 return Vec::new();
             }
             if self

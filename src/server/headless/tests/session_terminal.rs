@@ -120,7 +120,7 @@ async fn an_exited_session_terminal_reports_its_status_to_the_shells_showing_it(
 
     server
         .app
-        .handle_session_terminal_exit(std::time::Instant::now());
+        .handle_session_terminal_exit(std::time::Instant::now(), false);
     server.stream_session_terminal();
     let updates = session_updates(&control_rx);
     let [update] = &updates[..] else {

@@ -243,7 +243,9 @@ impl App {
                 .and_then(serde_json::Value::as_str)
                 == Some("finished")
         {
-            self.handle_session_terminal_exit(std::time::Instant::now());
+            let deliberate =
+                crate::app::session_terminal::hc_end_was_deliberate(&snapshot.terminal.facts);
+            self.handle_session_terminal_exit(std::time::Instant::now(), deliberate);
             return (true, Vec::new());
         }
         if finished {
