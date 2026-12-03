@@ -27,7 +27,7 @@ This static example is not a general encoder. Use hc's [API and status documenta
 
 ## Report the resume command
 
-Do not send a legacy `resume_argv` or `pane report-agent-session` report for an hc pane. Herdr restores the exact permanent core ID and terminal address; it never runs your resume command, restarts your agent, or creates a replacement shell.
+Do not send a legacy `resume_argv` or `pane report-agent-session` report for an hc pane. Herdr restores the exact permanent core ID and terminal address; it never runs your resume command, restarts your agent, or creates a replacement shell. Report the resume command with OSC 7577 instead: hc keeps it for a *kept* terminal and starts the program again in its folder after a crash, reboot, or core stop (hc 0.1.23 or newer).
 
 An explicit user-requested new launch is separate from reconnecting. Lost or uncertain launches must not be retried automatically. See [Session state and restore](/docs/session-state/).
 

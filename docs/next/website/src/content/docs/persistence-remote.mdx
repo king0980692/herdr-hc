@@ -11,7 +11,7 @@ For the local, SSH, and `herdr --remote` workflows, see [How to work with Herdr]
 
 Detach the client with `ctrl+b q`; panes and agents keep running. Reattach by running `herdr` again. `herdr server stop` stops the presentation host, not its hc programs. To terminate a bound program, explicitly close its pane and wait for confirmed termination.
 
-When the presentation host starts again, it restores the saved layout and attaches exact hc bindings; it never relaunches a program or resumes an agent. Missing or mismatched bindings stay unavailable. Legacy programs are not imported or restarted. See [Connecting machines](/docs/connecting-machines/) for hc identity and recovery, and [Session state and restore](/docs/session-state/) for the persisted-state and legacy workflows.
+When the presentation host starts again, it restores the saved layout and attaches exact hc bindings; it never relaunches a program or resumes an agent. A kept terminal may still come back with its program when the program reported its own OSC 7577 resume command (hc 0.1.23 or newer). Missing or mismatched bindings stay unavailable. Legacy programs are not imported or restarted. See [Connecting machines](/docs/connecting-machines/) for hc identity and recovery, and [Session state and restore](/docs/session-state/) for the persisted-state and legacy workflows.
 
 On Linux and macOS, the server ignores `SIGHUP`, so a hangup from its launching shell does not stop the panes. To stop it deliberately, use `herdr server stop` or `SIGTERM`; scripts that previously used `SIGHUP` must change. Shutdown logs record the reason.
 

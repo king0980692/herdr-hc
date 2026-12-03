@@ -55,7 +55,7 @@ hc 窗格使用明确的源端状态，不依赖 Herdr 支持列表。智能体�
   <li><a href="https://github.com/PrimeIntellect-ai/prime-agent"><span class="agent-logo" style={{ '--logo': "url('/assets/agent-icons/prime-agent.svg')" }} aria-hidden="true"></span>Prime Agent</a></li>
 </ul>
 
-旧版 resume 命令支持不适用于 hc。hc 重连原绑定，不运行 resume 命令，也不替换已退出的智能体。
+旧版 resume 命令支持不适用于 hc。hc 重连原绑定，不运行 Herdr 的 resume 命令，也不替换已退出的智能体；对于用 OSC 7577 上报过自身恢复命令的保留型终端，hc 会把它重新启动（hc 0.1.23 或更新）。
 
 如果你在开发编程智能体,[为你的智能体添加 Herdr 支持](/zh-cn/docs/add-herdr-support/)介绍了如何加入这个列表。hc 使用源端报告，不使用旧 Herdr CLI／socket 上报，无需修改 Herdr。
 

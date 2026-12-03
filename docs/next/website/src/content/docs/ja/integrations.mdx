@@ -59,7 +59,7 @@ Herdr は Linux/macOS の統合設定と全プラットフォームの新規フ�
 
 ## Herdr がインテグレーションをどう使うか
 
-どのインテグレーションも、エージェントが今どのセッションにいるかを Herdr に伝えるので、サーバーの再起動後に Herdr がそのセッションを resume できます。`[session] resume_agents_on_restore = false` で無効にできます。
+どのインテグレーションも、エージェントが今どのセッションにいるかを Herdr に伝えるので、サーバーの再起動後に Herdr がそのセッションを resume できます。`[session] resume_agents_on_restore = false` で無効にできます。hc ペインではこれは従来の経路です。keep 対象の端末は、プログラム自身の OSC 7577 報告によってのみプログラムを再開します（hc 0.1.23 以降）。
 
 Pi、OMP、Kimi Code CLI、OpenCode、Kilo Code CLI、MastraCode のインテグレーションは、エージェントの状態も報告します。報告している間、Herdr は画面を読む代わりにその報告を使います。その他のインテグレーションでは、状態は画面検出に任せます。
 

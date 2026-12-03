@@ -554,7 +554,7 @@ Changing this setting requires restarting the affected Herdr server or reattachi
 
 ## Agent session restore
 
-These are **legacy agent-relaunch settings**, not hc recovery controls. hc-owned panes only reattach exact bindings; they never run resume commands, substitute a shell, or apply startup launch spacing. The compatibility settings remain:
+These are **legacy agent-relaunch settings**, not hc recovery controls. hc-owned panes only reattach exact bindings; Herdr never runs its resume commands, substitutes a shell, or applies startup launch spacing. hc itself may restart a kept terminal's program from the program's own OSC 7577 report (hc 0.1.23 or newer). The compatibility settings remain:
 
 ```toml
 [session]

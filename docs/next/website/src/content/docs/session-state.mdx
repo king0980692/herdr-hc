@@ -14,9 +14,12 @@ Herdr saves presentation and layout. **hc owns programs and terminal state**, lo
 | SSH loss or offline source | Are not terminated by the viewer disconnect | Keep layout and bindings unavailable until recovery |
 | Explicit pane close | May be terminated by an explicit hc close | Remove only after termination or absence is confirmed |
 | Observed program exit (`keep=false`, hc reason `exited`) | Already finished | Remove the pane and any empty tab/workspace; never launch a replacement |
+| Kept terminal whose program reported its resume command (OSC 7577, hc 0.1.23 or newer) | Started again in its folder after a crash, reboot, or core stop | Reattach the same terminal and binding |
 | Source hc stop or source machine loss | Continuation is not guaranteed | Never launch a replacement to fill the saved pane |
 
 A reported agent status of `done` is not a program exit. Kept terminals and historical bindings restored after a program has already finished remain in the layout. Source or transport loss is never treated as a normal shell exit.
+
+A kept terminal restarts its program instead of leaving a shell when the program reported how to resume itself with OSC 7577 (hc 0.1.23 or newer). Pi reports it from 1.7.0; Claude Code does not yet. Herdr never supplies that command — the program does — and a program that did not report one still comes back as a shell.
 
 These guarantees concern Herdr's actions, not source-machine durability. Stopping hc ends its current programs; a saved record is not a live parked program.
 
@@ -65,7 +68,7 @@ Older Herdr-owned PTY servers can retain `session-history.json` when that option
 
 ## Native agent session restore
 
-hc restore never invokes an agent's resume command. `[session] resume_agents_on_restore` and `startup_per_agent_delay_ms` belong to the legacy agent-relaunch path; enabling them does not launch or resume hc-owned panes.
+Herdr's agent-resume path never runs for hc panes: `[session] resume_agents_on_restore` and `startup_per_agent_delay_ms` belong to the legacy agent-relaunch path. hc may still start a *kept* terminal's program again from the program's own OSC 7577 report (hc 0.1.23 or newer); that is the program's command, not Herdr's. Enabling the legacy settings does not launch or resume hc-owned panes.
 
 A surviving agent remains the original source program. An exited or missing agent is not replaced automatically. Status requires explicit hc reports; saved names, session references, screen contents, and launch intent are not readiness evidence. See [Agents](/docs/agents/) and [Add Herdr support to your agent](/docs/add-herdr-support/).
 

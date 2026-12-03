@@ -27,7 +27,7 @@ printf '\033]7501;state=working:app=my-agent\007'
 
 ## resume コマンドを報告する
 
-hc ペインへ従来の `resume_argv` や `pane report-agent-session` を送らないでください。Herdr が復元するのは正確な恒久 core ID とターミナルアドレスであり、resume コマンドの実行、エージェントの再起動、代替シェルの作成はしません。
+hc ペインへ従来の `resume_argv` や `pane report-agent-session` を送らないでください。Herdr が復元するのは正確な恒久 core ID とターミナルアドレスであり、resume コマンドの実行、エージェントの再起動、代替シェルの作成はしません。代わりに OSC 7577 で復元コマンドを報告してください。hc が *keep 対象* の端末のためにそれを保持し、クラッシュ、再起動、core 停止の後に同じフォルダでプログラムを再開します（hc 0.1.23 以降）。
 
 ユーザーが明示的に要求した新規起動は再接続とは別です。喪失・結果不明の起動を自動再試行しません。[セッション状態と復元](/ja/docs/session-state/)を参照してください。
 

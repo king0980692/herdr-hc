@@ -55,7 +55,7 @@ hc ペインは Herdr の対応一覧ではなく、接続先の明示的な状�
   <li><a href="https://github.com/PrimeIntellect-ai/prime-agent"><span class="agent-logo" style={{ '--logo': "url('/assets/agent-icons/prime-agent.svg')" }} aria-hidden="true"></span>Prime Agent</a></li>
 </ul>
 
-従来の resume コマンドは hc に適用しません。hc は元のバインディングへ再接続し、resume の実行や終了したエージェントの置換はしません。
+従来の resume コマンドは hc に適用しません。hc は元のバインディングへ再接続し、Herdr の resume の実行や終了したエージェントの置換はしません。プログラムが OSC 7577 で自身の復元コマンドを報告していれば、hc が keep 対象の端末を再開します（0.1.23 以降）。
 
 コーディングエージェントを開発している場合は、[エージェントに Herdr 対応を追加する](/ja/docs/add-herdr-support/)でこの一覧に加わる方法を確認できます。hc では従来の Herdr CLI・ソケット報告ではなく接続先報告を使い、Herdr の変更は不要です。
 

@@ -27,7 +27,7 @@ printf '\033]7501;state=working:app=my-agent\007'
 
 ## 上报恢复命令
 
-不要为 hc 窗格发送旧版 `resume_argv` 或 `pane report-agent-session`。Herdr 恢复的是精确的永久 core ID 和终端地址，绝不运行 resume 命令、重启智能体或创建替代 shell。
+不要为 hc 窗格发送旧版 `resume_argv` 或 `pane report-agent-session`。Herdr 恢复的是精确的永久 core ID 和终端地址，绝不运行 resume 命令、重启智能体或创建替代 shell。请改用 OSC 7577 上报恢复命令：hc 会为*保留型*终端保存它，并在崩溃、重启或 core 停止后在原目录重新启动程序（hc 0.1.23 或更新）。
 
 用户明确要求的新启动与重连不同。丢失或结果不确定的启动不能自动重试。见[会话状态与恢复](/zh-cn/docs/session-state/)。
 

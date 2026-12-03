@@ -55,7 +55,7 @@ These agents have provided legacy Herdr reporting. For hc, they must report thro
   <li><a href="https://github.com/PrimeIntellect-ai/prime-agent"><span class="agent-logo" style={{ '--logo': "url('/assets/agent-icons/prime-agent.svg')" }} aria-hidden="true"></span>Prime Agent</a></li>
 </ul>
 
-Legacy resume-command support does not apply to hc. hc reconnects the original binding without running a resume command or replacing an exited agent.
+Legacy resume-command support does not apply to hc. hc reconnects the original binding without running Herdr's resume command or replacing an exited agent; a kept terminal whose program reported its own resume command with OSC 7577 is started again by hc (0.1.23 or newer).
 
 If you build a coding agent, [Add Herdr support to your agent](/docs/add-herdr-support/) shows how to join this list. hc uses source reports rather than Herdr's legacy CLI/socket reporting; no Herdr patch is required.
 
