@@ -386,16 +386,41 @@ impl App {
             }),
             agent_status: pane_agent_status(agg_state, seen),
             tokens: ws.metadata_tokens.values(),
-            worktree: ws
-                .worktree_space()
-                .map(|space| crate::api::schema::WorkspaceWorktreeInfo {
+            worktree: self.display_worktree_space(index).map(|space| {
+                crate::api::schema::WorkspaceWorktreeInfo {
                     repo_key: space.key.clone(),
                     repo_name: space.label.clone(),
                     repo_root: space.repo_root.display().to_string(),
                     checkout_path: space.checkout_path.display().to_string(),
                     is_linked_worktree: space.is_linked_worktree,
-                }),
+                }
+            }),
         }
+    }
+
+    /// Explicit Herdr worktree provenance, plus, for another machine's
+    /// workspaces, the worktree its own Git reports. The derived form is
+    /// display identity from source git facts; it creates no local worktree
+    /// and never falls back to a client-local path.
+    pub(super) fn display_worktree_space(
+        &self,
+        index: usize,
+    ) -> Option<crate::workspace::WorktreeSpaceMembership> {
+        let workspace = self.state.workspaces.get(index)?;
+        if let Some(space) = workspace.worktree_space() {
+            return Some(space.clone());
+        }
+        if !self.terminal_factory.is_saved_source() {
+            return None;
+        }
+        let space = workspace.git_space()?;
+        Some(crate::workspace::WorktreeSpaceMembership {
+            key: space.key.clone(),
+            label: space.repo_name.clone(),
+            repo_root: space.repo_root.clone(),
+            checkout_path: space.repo_root.clone(),
+            is_linked_worktree: space.is_linked_worktree,
+        })
     }
 }
 

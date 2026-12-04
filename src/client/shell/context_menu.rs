@@ -12,39 +12,55 @@ impl ClientContextMenuOverlay {
             ClientContextMenuTarget::Workspace {
                 is_linked_worktree: false,
                 has_worktree_children: false,
+                worktree_actions,
                 ..
-            } => vec![
-                item("Rename", Action::Rename),
-                item("Close", Action::Close),
-                item("New worktree", Action::NewWorktree),
-                item("Open worktree...", Action::OpenWorktree),
-            ],
+            } => {
+                let mut items = vec![item("Rename", Action::Rename), item("Close", Action::Close)];
+                if *worktree_actions {
+                    items.extend([
+                        item("New worktree", Action::NewWorktree),
+                        item("Open worktree...", Action::OpenWorktree),
+                    ]);
+                }
+                items
+            }
             ClientContextMenuTarget::Workspace {
                 is_linked_worktree: true,
+                worktree_actions,
                 ..
-            } => vec![
-                item("Rename", Action::Rename),
-                item("Close", Action::Close),
-                item("Delete worktree checkout...", Action::RemoveWorktree),
-            ],
+            } => {
+                let mut items = vec![item("Rename", Action::Rename), item("Close", Action::Close)];
+                if *worktree_actions {
+                    items.push(item("Delete worktree checkout...", Action::RemoveWorktree));
+                }
+                items
+            }
             ClientContextMenuTarget::Workspace {
                 has_worktree_children: true,
                 close_group,
                 collapsed,
+                worktree_actions,
                 ..
-            } => vec![
-                item("Rename", Action::Rename),
-                item(
-                    if *close_group { "Close group" } else { "Close" },
-                    Action::Close,
-                ),
-                item("New worktree", Action::NewWorktree),
-                item("Open worktree...", Action::OpenWorktree),
-                item(
+            } => {
+                let mut items = vec![
+                    item("Rename", Action::Rename),
+                    item(
+                        if *close_group { "Close group" } else { "Close" },
+                        Action::Close,
+                    ),
+                ];
+                if *worktree_actions {
+                    items.extend([
+                        item("New worktree", Action::NewWorktree),
+                        item("Open worktree...", Action::OpenWorktree),
+                    ]);
+                }
+                items.push(item(
                     if *collapsed { "Expand" } else { "Collapse" },
                     Action::ToggleGroup,
-                ),
-            ],
+                ));
+                items
+            }
             ClientContextMenuTarget::Tab { .. } => vec![
                 item("New workspace", Action::NewWorkspace),
                 item("Rename", Action::Rename),
@@ -123,6 +139,7 @@ impl ClientShellState {
                 has_worktree_children,
                 close_group,
                 collapsed,
+                worktree_actions: !matches!(self.active_endpoint_id, ClientEndpointId::Hc(_)),
             },
             x,
             y,

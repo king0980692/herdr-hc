@@ -557,6 +557,9 @@ pub(super) enum ClientContextMenuTarget {
         has_worktree_children: bool,
         close_group: bool,
         collapsed: bool,
+        /// Saved hc sources reject worktree filesystem operations; keep the
+        /// menu honest instead of offering an action that fails.
+        worktree_actions: bool,
     },
     Tab {
         tab_id: String,

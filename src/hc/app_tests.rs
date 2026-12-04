@@ -74,6 +74,100 @@ async fn hc_saved_source_has_no_local_worktree_or_git_fallback() {
     assert_eq!(app.state.workspaces.len(), 1);
 }
 
+fn linked_workspace(name: &str, cwd: &str, linked: bool, key: &str) -> crate::workspace::Workspace {
+    let mut workspace = crate::workspace::Workspace::test_new(name);
+    workspace.identity_cwd = std::path::PathBuf::from(cwd);
+    workspace.cached_git_space = Some(crate::workspace::GitSpaceMetadata {
+        key: key.into(),
+        checkout_key: cwd.into(),
+        repo_name: "repo".into(),
+        repo_root: std::path::PathBuf::from(cwd),
+        is_linked_worktree: linked,
+    });
+    workspace
+}
+
+#[tokio::test]
+async fn saved_source_display_derives_worktree_from_source_git_space() {
+    fn assert_display_worktrees(app: &mut crate::app::App) {
+        app.state.workspaces = vec![
+            linked_workspace("repo", "/remote/repo", false, "/remote/repo/.git"),
+            linked_workspace(
+                "feature",
+                "/remote/repo/wt/feature",
+                true,
+                "/remote/repo/.git",
+            ),
+        ];
+        app.state.active = Some(0);
+        let snapshot = app.session_metadata_snapshot();
+        let parent = snapshot.workspaces[0]
+            .worktree
+            .as_ref()
+            .expect("parent worktree display");
+        assert_eq!(parent.repo_key, "/remote/repo/.git");
+        assert!(!parent.is_linked_worktree);
+        let child = snapshot.workspaces[1]
+            .worktree
+            .as_ref()
+            .expect("linked worktree display");
+        assert_eq!(child.repo_key, parent.repo_key);
+        assert!(child.is_linked_worktree);
+        assert_eq!(child.checkout_path, "/remote/repo/wt/feature");
+    }
+
+    let mut saved = app(TerminalFactory::test_saved_source());
+    assert_display_worktrees(&mut saved);
+
+    // A local presentation keeps its explicit provenance only.
+    let (local, _state) = TerminalFactory::test_source(None);
+    let mut local = app(local);
+    local.state.workspaces = vec![
+        linked_workspace("repo", "/remote/repo", false, "/remote/repo/.git"),
+        linked_workspace(
+            "feature",
+            "/remote/repo/wt/feature",
+            true,
+            "/remote/repo/.git",
+        ),
+    ];
+    local.state.active = Some(0);
+    let snapshot = local.session_metadata_snapshot();
+    assert!(snapshot.workspaces[0].worktree.is_none());
+    assert!(snapshot.workspaces[1].worktree.is_none());
+}
+
+#[tokio::test]
+async fn saved_source_workspace_list_reports_source_worktree_display() {
+    let mut app = app(TerminalFactory::test_saved_source());
+    app.state.workspaces = vec![
+        linked_workspace("repo", "/remote/repo", false, "/remote/repo/.git"),
+        linked_workspace(
+            "feature",
+            "/remote/repo/wt/feature",
+            true,
+            "/remote/repo/.git",
+        ),
+    ];
+    app.state.active = Some(0);
+    let request: crate::api::schema::Request = serde_json::from_value(
+        json!({"id":"workspace-list","method":"workspace.list","params":{}}),
+    )
+    .unwrap();
+    let response: Value = serde_json::from_str(&app.handle_api_request(request)).unwrap();
+    let workspaces = response["result"]["workspaces"]
+        .as_array()
+        .expect("workspace list");
+    assert_eq!(workspaces[0]["worktree"]["repo_key"], "/remote/repo/.git");
+    assert_eq!(workspaces[0]["worktree"]["is_linked_worktree"], false);
+    assert_eq!(workspaces[1]["worktree"]["repo_key"], "/remote/repo/.git");
+    assert_eq!(workspaces[1]["worktree"]["is_linked_worktree"], true);
+    assert_eq!(
+        workspaces[1]["worktree"]["checkout_path"],
+        "/remote/repo/wt/feature"
+    );
+}
+
 use super::*;
 use crate::{
     persist,

@@ -9,7 +9,7 @@ The [Config reference](/docs/config-reference/) lists every setting and keybindi
 
 ## Config file
 
-Runtime scope: colors, layout, input bindings, and attention markers are Herdr presentation. hc owns live programs, source terminal/cwd facts, and reported status. Saved SSH launches use source defaults rather than client paths or environment; local hc launches can use local launch configuration/context. Herdr detection/hooks/resume settings do not override hc facts. Saved-source Git/worktree filesystem operations are unavailable and never fall back to a local path; see [Connecting machines](/docs/connecting-machines/).
+Runtime scope: colors, layout, input bindings, and attention markers are Herdr presentation. hc owns live programs, source terminal/cwd facts, and reported status. Saved SSH launches use source defaults rather than client paths or environment; local hc launches can use local launch configuration/context. Herdr detection/hooks/resume settings do not override hc facts. Saved-source branch and worktree display uses Git on the source through hc. Worktree filesystem operations are unavailable and never fall back to a local path; see [Connecting machines](/docs/connecting-machines/).
 
 Herdr reads config from:
 
@@ -111,6 +111,8 @@ Herdr creates checkouts under `<directory>/<repo>/<branch-slug>`. For sibling-st
 Worktree actions are available from Git workspace rows. `New worktree` creates a checkout. It checks out an existing local branch when the entered branch exists; otherwise, it creates the branch. It then opens the checkout as a new Herdr workspace and groups it under the source workspace. `Open worktree...` lists existing Git worktree checkouts for that repo. Choosing an already-open checkout focuses it, while choosing a closed checkout opens it in the same group.
 
 Grouped worktrees still behave like normal Herdr workspaces: they can be focused, renamed, closed, and contain their own tabs and panes. The parent row is the original workspace. Closing the parent row closes the whole Herdr group, but it does not delete checkout folders or branches.
+
+Saved hc machines are display-only here: Herdr groups a workspace when the source's Git reports it as a linked worktree of a repository that is also open, but `New worktree`, `Open worktree...`, and `Delete worktree checkout...` remain unavailable for that machine.
 
 To delete a worktree checkout, use `Delete worktree checkout...` on a grouped child workspace. Herdr runs `git worktree remove`, first asking Git to remove safely. If Git refuses because the checkout has modified or untracked files, Herdr asks again before running the forced remove. Branches are not deleted.
 

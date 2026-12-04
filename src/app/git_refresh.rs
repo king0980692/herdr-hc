@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
@@ -8,7 +8,9 @@ use tracing::warn;
 
 use super::{App, GIT_REMOTE_STATUS_REFRESH_INTERVAL, GIT_REPO_DISCOVERY_REFRESH_INTERVAL};
 use crate::events::AppEvent;
-use crate::workspace::{GitStatusCacheEntry, GitStatusRefreshDemand, WorkspaceGitStatus};
+use crate::workspace::{
+    GitSpaceMetadata, GitStatusCacheEntry, GitStatusRefreshDemand, WorkspaceGitStatus,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct WorkspaceGitRefreshItem {
@@ -38,7 +40,13 @@ struct WorkspaceGitRefreshOutput {
 
 impl App {
     pub(crate) fn refresh_restored_workspace_git_metadata(&mut self) {
-        if self.state.workspaces.is_empty() || self.terminal_factory.is_saved_source() {
+        if self.state.workspaces.is_empty() {
+            return;
+        }
+        // Another machine's folders: branch and worktree display read its Git
+        // through hc, never through a client-local path.
+        if self.terminal_factory.is_saved_source() {
+            self.request_git_identity_refresh(Instant::now());
             return;
         }
         self.pending_restored_worktree_spaces = self
@@ -164,9 +172,13 @@ impl App {
             self.last_git_remote_status_refresh = now;
             if started {
                 self.git_refresh_in_flight = true;
+                self.git_identity_refresh_requested = false;
+                self.git_refresh_spawn_retry_pending = false;
+            } else {
+                // The source is not connected yet; keep the request and retry
+                // after the normal interval instead of dropping it.
+                self.git_refresh_spawn_retry_pending = true;
             }
-            self.git_identity_refresh_requested = false;
-            self.git_refresh_spawn_retry_pending = false;
             return;
         }
         let spawned = crate::thread_spawn::spawn_named("herdr-git-refresh", move || {
@@ -252,13 +264,30 @@ impl App {
 }
 
 /// Run on another machine: for each folder read from stdin (one per line),
-/// one line `G<TAB>top<TAB>branch<TAB>ahead<TAB>behind` (ahead/behind empty
-/// without an upstream), or `N` outside a git repository.
+/// one line `G<TAB>top<TAB>branch<TAB>ahead<TAB>behind<TAB>git_dir<TAB>common_dir`
+/// (ahead/behind empty without an upstream), or `N` outside a git repository.
+/// The last two fields keep worktree display on the checkout's own machine;
+/// nothing here is resolved against the client's local paths.
 const REMOTE_GIT_SCRIPT: &str = r#"while IFS= read -r d; do
-  if top=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null); then
+  if info=$(git -C "$d" rev-parse --show-toplevel --absolute-git-dir --git-common-dir 2>/dev/null); then
+    top=$(printf '%s\n' "$info" | sed -n '1p')
+    git_dir=$(printf '%s\n' "$info" | sed -n '2p')
+    common_dir=$(printf '%s\n' "$info" | sed -n '3p')
     b=$(git -C "$d" symbolic-ref --short -q HEAD 2>/dev/null || git -C "$d" rev-parse --short HEAD 2>/dev/null)
-    ab=$(git -C "$d" rev-list --left-right --count 'HEAD...@{upstream}' 2>/dev/null | tr -s ' \t' '\t')
-    printf 'G\t%s\t%s\t%s\n' "$top" "$b" "${ab:-	}"
+    ahead=
+    behind=
+    if ab=$(git -C "$d" rev-list --left-right --count 'HEAD...@{upstream}' 2>/dev/null); then
+      ahead=$(printf '%s\n' "$ab" | tr -s ' \t' '\t' | cut -f1)
+      behind=$(printf '%s\n' "$ab" | tr -s ' \t' '\t' | cut -f2)
+    fi
+    top=$(cd "$top" 2>/dev/null && pwd -P) || top=$top
+    git_dir=$(cd "$git_dir" 2>/dev/null && pwd -P) || git_dir=$git_dir
+    case "$common_dir" in
+      /*) ;;
+      *) common_dir="$d/$common_dir" ;;
+    esac
+    common_dir=$(cd "$common_dir" 2>/dev/null && pwd -P) || common_dir=$common_dir
+    printf 'G\t%s\t%s\t%s\t%s\t%s\t%s\n' "$top" "$b" "$ahead" "$behind" "$git_dir" "$common_dir"
   else
     printf 'N\n'
   fi
@@ -288,33 +317,76 @@ fn remote_git_statuses(
         .zip(text.lines())
         .map(|(item, line)| {
             let mut fields = line.split('\t');
-            let (top, branch, ahead_behind) = match fields.next() {
+            let (top, branch, ahead_behind, git_dir, common_dir) = match fields.next() {
                 Some("G") => {
-                    let top = fields.next().filter(|top| !top.is_empty());
+                    let top = fields
+                        .next()
+                        .filter(|top| !top.is_empty())
+                        .map(PathBuf::from);
                     let branch = fields
                         .next()
                         .filter(|branch| !branch.is_empty())
                         .map(str::to_owned);
                     let ahead = fields.next().and_then(|n| n.trim().parse::<usize>().ok());
                     let behind = fields.next().and_then(|n| n.trim().parse::<usize>().ok());
-                    (top, branch, ahead.zip(behind))
+                    let git_dir = fields
+                        .next()
+                        .filter(|path| !path.is_empty())
+                        .map(PathBuf::from);
+                    let common_dir = fields
+                        .next()
+                        .filter(|path| !path.is_empty())
+                        .map(PathBuf::from);
+                    (top, branch, ahead.zip(behind), git_dir, common_dir)
                 }
-                _ => (None, None, None),
+                _ => (None, None, None, None, None),
             };
+            let space = match (top.as_deref(), git_dir.as_deref(), common_dir.as_deref()) {
+                (Some(top), Some(git_dir), Some(common_dir)) => {
+                    Some(remote_git_space(top, git_dir, common_dir))
+                }
+                _ => None,
+            };
+            let status_cache_key = top
+                .clone()
+                .unwrap_or_else(|| item.resolved_identity_cwd.clone());
             WorkspaceGitStatus {
                 workspace_id: item.workspace_id.clone(),
                 resolved_identity_cwd: item.resolved_identity_cwd.clone(),
-                status_cache_key: top
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| item.resolved_identity_cwd.clone()),
+                status_cache_key,
                 demand,
                 auto_label: crate::workspace::fallback_label_from_cwd(&item.resolved_identity_cwd),
                 branch: branch.filter(|_| demand.branch),
                 ahead_behind: ahead_behind.filter(|_| demand.ahead_behind),
-                space: None,
+                space,
             }
         })
         .collect()
+}
+
+/// Worktree identity from the source's own Git facts. These are the source's
+/// absolute paths; they are display provenance, never client-local locations.
+fn remote_git_space(top: &Path, git_dir: &Path, common_dir: &Path) -> GitSpaceMetadata {
+    let repo_name = common_dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(|name| match name {
+            ".git" | ".bare" => common_dir
+                .parent()
+                .and_then(|parent| parent.file_name())
+                .and_then(|name| name.to_str())
+                .unwrap_or("repo")
+                .to_owned(),
+            _ => name.to_owned(),
+        })
+        .unwrap_or_else(|| "repo".to_owned());
+    GitSpaceMetadata {
+        key: common_dir.display().to_string(),
+        checkout_key: top.display().to_string(),
+        repo_name,
+        repo_root: top.to_path_buf(),
+        is_linked_worktree: git_dir != common_dir,
+    }
 }
 
 fn deduplicate_git_refresh_items(
@@ -402,7 +474,7 @@ mod tests {
             item("w2", "/home/u/plain"),
             item("w3", "/home/u/nowhere"),
         ];
-        let stdout = b"G\t/home/u/repo\tmain\t2\t1\nN\nG\t/home/u/other\tdev\t\t\n";
+        let stdout = b"G\t/home/u/repo\tmain\t2\t1\t/home/u/repo/.git\t/home/u/repo/.git\nN\nG\t/home/u/other\tdev\t\t\t/home/u/other/.git\t/home/u/other/.git\n";
         let statuses = remote_git_statuses(&items, stdout, GitStatusRefreshDemand::ALL);
         assert_eq!(statuses.len(), 3);
         assert_eq!(statuses[0].branch.as_deref(), Some("main"));
@@ -410,9 +482,19 @@ mod tests {
         assert_eq!(statuses[0].status_cache_key, PathBuf::from("/home/u/repo"));
         // Named by its folder, as before.
         assert_eq!(statuses[0].auto_label, "sub");
+        let space = statuses[0].space.as_ref().expect("source git space");
+        assert_eq!(space.key, "/home/u/repo/.git");
+        assert_eq!(space.repo_name, "repo");
+        assert_eq!(space.repo_root, PathBuf::from("/home/u/repo"));
+        assert!(!space.is_linked_worktree);
         assert_eq!(statuses[1].branch, None);
+        assert_eq!(statuses[1].space, None, "outside a repository");
         assert_eq!(statuses[2].branch.as_deref(), Some("dev"));
         assert_eq!(statuses[2].ahead_behind, None, "no upstream");
+        assert_eq!(
+            statuses[2].space.as_ref().map(|space| space.key.as_str()),
+            Some("/home/u/other/.git")
+        );
         // Only what is shown is kept.
         let branch_only = GitStatusRefreshDemand {
             branch: true,
@@ -426,6 +508,116 @@ mod tests {
             remote_git_input(&["/a".into(), "/b\nc".into()]),
             b"/a\n/bc\n".to_vec()
         );
+    }
+
+    #[test]
+    fn another_machines_linked_worktree_is_a_worktree_space() {
+        let item = WorkspaceGitRefreshItem {
+            workspace_id: "feature".into(),
+            resolved_identity_cwd: PathBuf::from("/srv/app/wt/feature"),
+            cache_key_hint: None,
+        };
+        let stdout =
+            b"G\t/srv/app/wt/feature\tfeature\t\t\t/srv/app/.git/worktrees/feature\t/srv/app/.git\n";
+        let statuses = remote_git_statuses(&[item], stdout, GitStatusRefreshDemand::ALL);
+        let space = statuses[0].space.as_ref().expect("source git space");
+        assert_eq!(space.key, "/srv/app/.git");
+        assert_eq!(space.checkout_key, "/srv/app/wt/feature");
+        assert_eq!(space.repo_name, "app");
+        assert_eq!(space.repo_root, PathBuf::from("/srv/app/wt/feature"));
+        assert!(space.is_linked_worktree);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_git_script_reports_branch_and_worktree_space() {
+        use std::io::Write as _;
+
+        let root = std::env::temp_dir().join(format!(
+            "herdr-remote-git-script-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let repo = root.join("repo");
+        let linked = root.join("wt-feature");
+        std::fs::create_dir_all(&repo).expect("create repo");
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(args)
+                .output()
+                .expect("run git");
+            assert!(
+                output.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "user.name", "test"]);
+        std::fs::write(repo.join("README.md"), "x\n").expect("write readme");
+        git(&["add", "README.md"]);
+        git(&["commit", "-qm", "init"]);
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["worktree", "add", "-q"])
+            .arg(&linked)
+            .args(["-b", "feature"])
+            .output()
+            .expect("run git worktree add");
+        assert!(
+            output.status.success(),
+            "git worktree add: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        let input = format!("{}\n{}\n", repo.display(), linked.display());
+        let mut child = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(REMOTE_GIT_SCRIPT)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("run remote git script");
+        child
+            .stdin
+            .take()
+            .expect("script stdin")
+            .write_all(input.as_bytes())
+            .expect("write script input");
+        let output = child.wait_with_output().expect("script output");
+
+        let items = [
+            WorkspaceGitRefreshItem {
+                workspace_id: "parent".into(),
+                resolved_identity_cwd: repo.clone(),
+                cache_key_hint: None,
+            },
+            WorkspaceGitRefreshItem {
+                workspace_id: "feature".into(),
+                resolved_identity_cwd: linked.clone(),
+                cache_key_hint: None,
+            },
+        ];
+        let statuses = remote_git_statuses(&items, &output.stdout, GitStatusRefreshDemand::ALL);
+        let canonical_repo = std::fs::canonicalize(&repo).expect("canonical repo");
+        let canonical_linked = std::fs::canonicalize(&linked).expect("canonical linked worktree");
+        let common = std::fs::canonicalize(repo.join(".git")).expect("canonical common dir");
+        assert!(statuses[0].branch.is_some(), "default branch");
+        let parent = statuses[0].space.as_ref().expect("parent space");
+        assert_eq!(parent.key, common.display().to_string());
+        assert_eq!(parent.repo_root, canonical_repo);
+        assert!(!parent.is_linked_worktree);
+        assert_eq!(statuses[1].branch.as_deref(), Some("feature"));
+        let child = statuses[1].space.as_ref().expect("linked space");
+        assert_eq!(child.key, parent.key);
+        assert_eq!(child.checkout_key, canonical_linked.display().to_string());
+        assert!(child.is_linked_worktree);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
