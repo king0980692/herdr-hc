@@ -13,6 +13,12 @@
 # are both replaced. Programs keep running in hc; only herdr-native restarts.
 set -eu
 
+# The server started below inherits this PATH. A non-interactive shell may not
+# include ~/.local/bin, where hc and the viewer usually live; without it the
+# restarted server cannot spawn hc and every workspace create fails.
+PATH="$HOME/.local/bin:$PATH"
+export PATH
+
 REPO=${HERDR_UPDATE_REPO:-king0980692/herdr-native}
 INSTALL_SELF_DIR=${HERDR_UPDATE_SELF_DIR:-$HOME/.local/bin}
 

@@ -110,7 +110,7 @@ impl SharedSource {
 }
 
 pub(crate) fn registry_command() -> tokio::process::Command {
-    let mut command = tokio::process::Command::new("hc");
+    let mut command = tokio::process::Command::new(hc_program());
     command.arg("connect");
     for key in [
         "HC_SOCKET",
@@ -123,6 +123,66 @@ pub(crate) fn registry_command() -> tokio::process::Command {
         command.env_remove(key);
     }
     command
+}
+
+fn hc_executable_name() -> &'static str {
+    if cfg!(windows) {
+        "hc.exe"
+    } else {
+        "hc"
+    }
+}
+
+fn is_executable(path: &std::path::Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn path_contains_executable(name: &str, path: Option<&std::ffi::OsStr>) -> bool {
+    let Some(path) = path else {
+        return false;
+    };
+    std::env::split_paths(path).any(|dir| is_executable(&dir.join(name)))
+}
+
+/// A server started by init or a non-interactive shell can have a minimal
+/// PATH without `~/.local/bin`. Use its usual hc install there instead of
+/// failing every spawn that needs the local core.
+fn hc_program() -> std::ffi::OsString {
+    hc_program_from(
+        std::env::var_os("PATH").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+    )
+}
+
+fn hc_program_from(
+    path: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+) -> std::ffi::OsString {
+    let name = hc_executable_name();
+    if path_contains_executable(name, path) {
+        return name.into();
+    }
+    if let Some(home) = home {
+        let candidate = std::path::Path::new(home).join(".local/bin").join(name);
+        if is_executable(&candidate) {
+            return candidate.into_os_string();
+        }
+    }
+    name.into()
 }
 
 pub(crate) fn registry_graph() -> io::Result<super::machines::MachineGraph> {
@@ -165,7 +225,13 @@ mod tests {
     #[test]
     fn default_registry_command_removes_inherited_hc_source_selectors() {
         let command = registry_command();
-        assert_eq!(command.as_std().get_program(), "hc");
+        let program = command.as_std().get_program();
+        assert!(
+            program == "hc"
+                || std::path::Path::new(program).file_name()
+                    == Some(std::ffi::OsStr::new(hc_executable_name())),
+            "unexpected hc program: {program:?}"
+        );
         assert_eq!(
             command.as_std().get_args().collect::<Vec<_>>(),
             vec!["connect"]
@@ -186,6 +252,40 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    #[test]
+    fn hc_program_prefers_path_then_the_usual_local_install() {
+        let root = std::env::temp_dir().join(format!("herdr-hc-program-{}", std::process::id()));
+        let path_dir = root.join("path");
+        let home = root.join("home");
+        let local_bin = home.join(".local/bin");
+        std::fs::create_dir_all(&path_dir).expect("create PATH dir");
+        std::fs::create_dir_all(&local_bin).expect("create local bin");
+        let name = hc_executable_name();
+        for dir in [&path_dir, &local_bin] {
+            let executable = dir.join(name);
+            std::fs::write(&executable, b"#!/bin/sh\n").expect("write hc");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
+                    .expect("make hc executable");
+            }
+        }
+
+        assert_eq!(hc_program_from(None, None), std::ffi::OsString::from(name));
+        assert_eq!(
+            hc_program_from(None, Some(home.as_os_str())),
+            local_bin.join(name).into_os_string()
+        );
+        assert_eq!(
+            hc_program_from(Some(path_dir.as_os_str()), Some(home.as_os_str())),
+            std::ffi::OsString::from(name),
+            "a hit on PATH keeps the bare name"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
